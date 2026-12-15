@@ -8,6 +8,8 @@ idf_component_register(
         driver
         esp_app_format
         esp_driver_gpio
+        esp_driver_spi
+        esp_driver_uart
         esp_system
         esp_timer
         nvs_flash
