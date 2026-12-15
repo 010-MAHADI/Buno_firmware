@@ -7,7 +7,6 @@ idf_component_register(
     REQUIRES
         driver
         esp_driver_gpio
-        esp_mac
         esp_system
         esp_timer
         nvs_flash
