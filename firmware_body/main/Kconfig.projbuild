@@ -1,0 +1,18 @@
+menu "Buno Body Configuration"
+
+    config BUNO_ALLOW_ANY_BOARD
+        bool "Allow booting on any ESP32-S3 MAC (Dev/Bring-up only)"
+        default n
+        help
+            Disable strict MAC address verification. Set to n and configure
+            BUNO_EXPECTED_MAC once the ESP-B board MAC is recorded in docs/BOARDS.md.
+
+    config BUNO_EXPECTED_MAC
+        string "Expected ESP-B Base MAC Address (AA:BB:CC:DD:EE:FF)"
+        default ""
+        help
+            Factory base MAC address of the ESP-B 'Body' board. When non-empty
+            and BUNO_ALLOW_ANY_BOARD is disabled, booting on any other board
+            prints 'WRONG BOARD' and halts without driving peripheral pins.
+
+endmenu

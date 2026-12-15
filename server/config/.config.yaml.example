@@ -1,0 +1,28 @@
+# Example minimal configuration for xinnan-tech/xiaozhi-esp32-server
+# Copy to server/data/.config.yaml (gitignored) and adjust API keys via .env or local config.
+# NEVER commit real API keys or tokens into git!
+
+server:
+  ip: 0.0.0.0
+  port: 8000
+  http_port: 8003
+  auth:
+    enabled: false
+
+prompt: |
+  You are Buno, a small friendly smart desktop companion robot inspired by EMO.
+  Reply in the language the user spoke (Bangla or English; handle Banglish naturally).
+  Keep replies concise (1-2 short sentences unless asked for more).
+  Never claim physical capabilities you do not currently have.
+
+selected_module:
+  VAD: SileroVAD
+  ASR: OpenAIASR        # Swap to Gemini/Whisper ASR for Bangla (SenseVoice lacks Bangla)
+  LLM: GeminiLLM        # Default: Gemini; switchable to OpenAI/ChatGPT
+  VLLM: GeminiVLLM      # Cloud vision when asked "what is this?"
+  TTS: EdgeTTS          # Bangla: bn-BD-PradeepNeural / bn-BD-NabanitaNeural (+ pitch tuning in M5)
+  Memory: nomem         # Enable mem_local_short later if desired
+  Intent: function_call
+
+# Configure provider blocks below in your local gitignored server/data/.config.yaml
+# per xinnan-tech/xiaozhi-esp32-server documentation (reference keys via env or local-only file).

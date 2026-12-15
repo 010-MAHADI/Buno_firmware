@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "skills": {
+    "esp32-development": {
+      "source": "magnus919/agent-skills",
+      "sourceType": "github",
+      "skillPath": "esp32-development/SKILL.md",
+      "computedHash": "6908be780c4ddad7a1aae108be8e86b83e438ab43f3b6ed34df428837cff1b6a"
+    },
+    "esp32-firmware-engineer": {
+      "source": "adamlipecz/esp32-firmware-engineer-skill",
+      "sourceType": "github",
+      "skillPath": "esp32-firmware-engineer/SKILL.md",
+      "computedHash": "648876c56ccba5f8c2fd37979e3d254745e4c4d5fd76572a2c790af90fa2a2f5"
+    }
+  }
+}

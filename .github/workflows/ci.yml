@@ -1,0 +1,144 @@
+name: Buno CI
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - ci/*
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Host Tests, Protocol Sync & Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify generated protocol files are up to date
+        run: python tools/gen_protocol.py --check
+
+      - name: Run Buno host protocol unit tests
+        run: python -m unittest discover -s tools/tests -v
+
+      - name: Run XiaoZhi board/build tooling tests
+        working-directory: firmware_mind
+        run: python -m unittest discover -s scripts/tests -v
+
+      - name: Run laptop_mind and fake_body self-tests
+        run: |
+          python tools/laptop_mind.py --self-test
+          python tools/fake_body.py --self-test
+
+      - name: Secret & sensitive file scan
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -v '\.env\.example$'; then
+            echo "ERROR: .env file tracked in git!"
+            exit 1
+          fi
+          if git grep -nE '(AIza[0-9A-Za-z_-]{35}|sk-[A-Za-z0-9]{20,}|ghp_[A-Za-z0-9]{36})' -- ':!.github/workflows/ci.yml'; then
+            echo "ERROR: Potential hardcoded API key or token detected!"
+            exit 1
+          fi
+
+  build-mind:
+    name: Build ESP-A (buno-mind)
+    needs: host-tests
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v6.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build buno-mind firmware
+        shell: bash
+        working-directory: firmware_mind
+        run: |
+          source "$IDF_PATH/export.sh"
+          python scripts/build.py buno-mind
+
+      - name: Upload buno-mind artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: buno-mind-firmware
+          path: firmware_mind/build/merged-binary.bin
+          if-no-files-found: error
+
+  build-body:
+    name: Build ESP-B (buno-body)
+    needs: host-tests
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v6.1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build buno-body firmware
+        shell: bash
+        working-directory: firmware_body
+        run: |
+          source "$IDF_PATH/export.sh"
+          idf.py set-target esp32s3
+          idf.py build
+          idf.py merge-bin -o build/merged-binary.bin
+
+      - name: Upload buno-body artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: buno-body-firmware
+          path: firmware_body/build/merged-binary.bin
+          if-no-files-found: error
+
+  release-bundle:
+    name: Package Dual-Board Release Bundle
+    needs: [build-mind, build-body]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download buno-mind artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: buno-mind-firmware
+          path: bundle/mind
+
+      - name: Download buno-body artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: buno-body-firmware
+          path: bundle/body
+
+      - name: Assemble release bundle
+        shell: bash
+        run: |
+          VER="${GITHUB_REF_NAME:-dev}"
+          OUT="buno-release-${VER}"
+          mkdir -p "$OUT"
+          cp bundle/mind/merged-binary.bin "$OUT/buno-mind_${VER}.bin"
+          cp bundle/body/merged-binary.bin "$OUT/buno-body_${VER}.bin"
+          cp docs/BOARDS.md "$OUT/BOARDS.md"
+          python3 -c "import sys; sys.path.insert(0, 'tools'); import buno_protocol as p; print(f'protocol={p.PROTO_VERSION_MAJOR}.{p.PROTO_VERSION_MINOR}')" > "$OUT/PROTOCOL_VERSION.txt"
+
+      - name: Upload release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: buno-release-bundle
+          path: buno-release-*/
+          if-no-files-found: error

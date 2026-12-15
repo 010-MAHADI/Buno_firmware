@@ -1,0 +1,429 @@
+# Buno Inter-Board UART1 Protocol (Single Source of Truth)
+# Regenerate C headers and Python bindings with:
+#   python tools/gen_protocol.py
+
+meta:
+  version_major: 1
+  version_minor: 0
+  baud_rate: 921600
+  max_payload: 1024
+  frame_delimiter: 0x00
+  crc_poly: 0x1021
+  crc_init: 0xFFFF
+  heartbeat_hz: 5
+  body_safe_timeout_ms: 1500
+  mind_warn_timeout_ms: 3000
+  reset_silence_ms: 10000
+
+flags:
+  ACK_REQ: 0x01
+  IS_RETRY: 0x02
+
+enums:
+  role:
+    MIND: 1
+    BODY: 2
+  servo_power_mode:
+    OFF: 0
+    RELAX: 1
+    ON: 2
+  motion_state:
+    IDLE: 0
+    WALKING: 1
+    BLOCKED: 2
+    DOCKED: 3
+  touch_kind:
+    TAP: 1
+    LONG: 2
+    STROKE: 3
+  motion_event:
+    LIFTED: 1
+    SHAKE: 2
+    UPSIDE_DOWN: 3
+    FREE_FALL: 4
+    SET_DOWN: 5
+  power_warn_level:
+    NOTICE_30: 1
+    LOW_20: 2
+    CRITICAL_12: 3
+    SHUTDOWN_8: 4
+    SHUTTING_DOWN: 5
+  move_cmd:
+    STOP: 0
+    FORWARD: 1
+    BACKWARD: 2
+    LEFT: 3
+    RIGHT: 4
+
+messages:
+  - id: 0x01
+    name: HELLO
+    dir: both
+    fields:
+      - name: proto_major
+        type: u8
+      - name: proto_minor
+        type: u8
+      - name: fw_major
+        type: u8
+      - name: fw_minor
+        type: u8
+      - name: fw_patch
+        type: u8
+      - name: role
+        type: u8
+      - name: capabilities
+        type: u32
+
+  - id: 0x02
+    name: HEARTBEAT
+    dir: both
+    fields:
+      - name: uptime_ms
+        type: u32
+      - name: state
+        type: u8
+      - name: flags
+        type: u8
+      - name: state_hash
+        type: u16
+      - name: battery_mv
+        type: u16
+
+  - id: 0x03
+    name: ACK
+    dir: both
+    fields:
+      - name: ack_seq
+        type: u16
+      - name: code
+        type: u8
+
+  - id: 0x04
+    name: NACK
+    dir: both
+    fields:
+      - name: nack_seq
+        type: u16
+      - name: code
+        type: u8
+
+  - id: 0x05
+    name: LOG
+    dir: both
+    variable_tail: true
+    fields:
+      - name: level
+        type: u8
+
+  - id: 0x06
+    name: TIME_SYNC
+    dir: a_to_b
+    fields:
+      - name: epoch_s
+        type: u64
+      - name: tz_offset_min
+        type: i16
+
+  - id: 0x07
+    name: CONFIG_SET
+    dir: a_to_b
+    fields:
+      - name: key
+        type: u8
+      - name: value
+        type: u32
+
+  - id: 0x08
+    name: REBOOT
+    dir: both
+    fields:
+      - name: reason
+        type: u8
+
+  - id: 0x09
+    name: PING
+    dir: both
+    fields:
+      - name: t0_ms
+        type: u32
+
+  - id: 0x0A
+    name: PONG
+    dir: both
+    fields:
+      - name: t0_ms
+        type: u32
+      - name: t1_ms
+        type: u32
+
+  - id: 0x16
+    name: SOUND_REQ
+    dir: b_to_a
+    fields:
+      - name: sound_id
+        type: u16
+      - name: volume
+        type: u8
+
+  - id: 0x17
+    name: MOUTH_LEVEL
+    dir: a_to_b
+    fields:
+      - name: level
+        type: u8
+      - name: ts_ms
+        type: u16
+
+  - id: 0x18
+    name: SPEAKING_STATE
+    dir: a_to_b
+    fields:
+      - name: speaking
+        type: u8
+
+  - id: 0x20
+    name: EXPR_SET
+    dir: a_to_b
+    fields:
+      - name: base
+        type: u8
+      - name: intensity
+        type: u8
+      - name: modifier
+        type: u8
+      - name: hold_ms
+        type: u16
+
+  - id: 0x21
+    name: GAZE_SET
+    dir: a_to_b
+    fields:
+      - name: x
+        type: i8
+      - name: y
+        type: i8
+      - name: speed
+        type: u8
+
+  - id: 0x22
+    name: OVERLAY
+    dir: a_to_b
+    variable_tail: true
+    fields:
+      - name: overlay_type
+        type: u8
+      - name: value_i32
+        type: i32
+
+  - id: 0x23
+    name: BRIGHTNESS
+    dir: a_to_b
+    fields:
+      - name: auto_mode
+        type: u8
+      - name: value
+        type: u8
+
+  - id: 0x24
+    name: CLIP_PLAY
+    dir: a_to_b
+    fields:
+      - name: clip_id
+        type: u16
+      - name: loop
+        type: u8
+      - name: intensity
+        type: u8
+
+  - id: 0x30
+    name: MOVE
+    dir: a_to_b
+    fields:
+      - name: cmd
+        type: u8
+      - name: speed
+        type: u8
+      - name: steps
+        type: u8
+
+  - id: 0x31
+    name: POSE
+    dir: a_to_b
+    fields:
+      - name: pose_id
+        type: u8
+
+  - id: 0x32
+    name: SERVO_POWER
+    dir: a_to_b
+    fields:
+      - name: mode
+        type: u8
+
+  - id: 0x33
+    name: MOTION_STATE
+    dir: b_to_a
+    fields:
+      - name: state
+        type: u8
+
+  - id: 0x40
+    name: EVT_TOUCH
+    dir: b_to_a
+    fields:
+      - name: kind
+        type: u8
+
+  - id: 0x41
+    name: EVT_MOTION
+    dir: b_to_a
+    fields:
+      - name: kind
+        type: u8
+      - name: param
+        type: u8
+
+  - id: 0x42
+    name: EVT_EDGE
+    dir: b_to_a
+    fields:
+      - name: sensor_mask
+        type: u8
+
+  - id: 0x43
+    name: EVT_OBSTACLE
+    dir: b_to_a
+    fields:
+      - name: distance_mm
+        type: u16
+
+  - id: 0x45
+    name: LIGHT
+    dir: b_to_a
+    fields:
+      - name: lux
+        type: u16
+
+  - id: 0x46
+    name: POWER
+    dir: b_to_a
+    fields:
+      - name: vbat_mv
+        type: u16
+      - name: current_ma
+        type: i16
+      - name: soc_pct
+        type: u8
+      - name: flags
+        type: u8
+      - name: temp_c_x10
+        type: i16
+
+  - id: 0x47
+    name: POWER_WARN
+    dir: both
+    fields:
+      - name: level
+        type: u8
+      - name: reason
+        type: u8
+
+  - id: 0x48
+    name: STATE_SYNC
+    dir: a_to_b
+    fields:
+      - name: expr_base
+        type: u8
+      - name: expr_intensity
+        type: u8
+      - name: expr_modifier
+        type: u8
+      - name: gaze_x
+        type: i8
+      - name: gaze_y
+        type: i8
+      - name: brightness_mode
+        type: u8
+      - name: brightness_val
+        type: u8
+      - name: speaking
+        type: u8
+      - name: servo_power
+        type: u8
+
+  - id: 0x49
+    name: ENV_REQ
+    dir: a_to_b
+    fields:
+      - name: req_flags
+        type: u8
+
+  - id: 0x4A
+    name: ENV_DATA
+    dir: b_to_a
+    fields:
+      - name: temp_c_x100
+        type: i16
+      - name: humidity_x100
+        type: u16
+      - name: pressure_pa
+        type: u32
+      - name: ok
+        type: u8
+
+  - id: 0x50
+    name: FW_BEGIN
+    dir: a_to_b
+    fields:
+      - name: image_size
+        type: u32
+      - name: chunk_size
+        type: u16
+
+  - id: 0x51
+    name: FW_CHUNK
+    dir: a_to_b
+    variable_tail: true
+    fields:
+      - name: offset
+        type: u32
+
+  - id: 0x52
+    name: FW_END
+    dir: a_to_b
+    fields:
+      - name: total_crc32
+        type: u32
+
+  - id: 0x53
+    name: FW_STATUS
+    dir: b_to_a
+    fields:
+      - name: status
+        type: u8
+      - name: progress_pct
+        type: u8
+      - name: error_code
+        type: u8
+
+  - id: 0x60
+    name: IMG_BEGIN
+    dir: a_to_b
+    fields:
+      - name: width
+        type: u16
+      - name: height
+        type: u16
+      - name: format
+        type: u8
+      - name: total_bytes
+        type: u32
+
+  - id: 0x61
+    name: IMG_CHUNK
+    dir: a_to_b
+    variable_tail: true
+    fields:
+      - name: offset
+        type: u32
