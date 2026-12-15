@@ -6,6 +6,7 @@ idf_component_register(
         "."
     REQUIRES
         driver
+        esp_app_format
         esp_driver_gpio
         esp_system
         esp_timer
