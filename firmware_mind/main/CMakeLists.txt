@@ -111,6 +111,10 @@ elseif(CONFIG_BOARD_TYPE_BREAD_COMPACT_ESP32_LCD)
     set(BOARD_DIR "bread-compact-esp32-lcd")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_14_1)
     set(BUILTIN_ICON_FONT font_material_symbols_14_1)
+elseif(CONFIG_BOARD_TYPE_BUNO_MIND)
+    set(BOARD_DIR "buno-mind")
+    set(BUILTIN_TEXT_FONT font_noto_sans_basic_14_1)
+    set(BUILTIN_ICON_FONT font_material_symbols_14_1)
 elseif(CONFIG_BOARD_TYPE_CHD_ESP32S3_BOX)
     set(BOARD_DIR "chd/chd-esp32s3-box")
     set(BUILTIN_TEXT_FONT font_noto_sans_basic_20_4)
@@ -1008,6 +1012,14 @@ file(GLOB BOARD_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/boards/${BOARD_DIR}/*.c
 )
 list(APPEND SOURCES ${BOARD_SOURCES})
+
+if(CONFIG_BOARD_TYPE_BUNO_MIND)
+    file(GLOB BUNO_SOURCES
+        ${CMAKE_CURRENT_SOURCE_DIR}/buno/*.cc
+        ${CMAKE_CURRENT_SOURCE_DIR}/buno/*.c
+    )
+    list(APPEND SOURCES ${BUNO_SOURCES})
+endif()
 
 # Select one audio engine for each chip family
 if(CONFIG_IDF_TARGET_ESP32S3 OR CONFIG_IDF_TARGET_ESP32P4 OR CONFIG_IDF_TARGET_ESP32S31)

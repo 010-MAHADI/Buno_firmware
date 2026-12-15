@@ -181,6 +181,9 @@ choice BOARD_TYPE
     config BOARD_TYPE_BREAD_COMPACT_WIFI_CAM
         bool "Bread Compact Wi-Fi + LCD + Camera (面包板)"
         depends on IDF_TARGET_ESP32S3
+    config BOARD_TYPE_BUNO_MIND
+        bool "Buno Mind (ESP-A)"
+        depends on IDF_TARGET_ESP32S3
     config BOARD_TYPE_CHD_ESP32S3_BOX
         bool "CHD ESP32-S3-BOX (虫洞)"
         depends on IDF_TARGET_ESP32S3
@@ -1265,6 +1268,25 @@ menu "TAIJIPAI_S3_CONFIG"
     default y
     help
         启动双声道
+endmenu
+
+menu "Buno Mind Configuration"
+    depends on BOARD_TYPE_BUNO_MIND
+
+    config BUNO_ALLOW_ANY_BOARD
+        bool "Allow booting on any ESP32-S3 MAC (Dev/Bring-up only)"
+        default n
+        help
+            Disable strict MAC address verification. Set to n and configure
+            BUNO_EXPECTED_MAC once the ESP-A board MAC is recorded in docs/BOARDS.md.
+
+    config BUNO_EXPECTED_MAC
+        string "Expected ESP-A Base MAC Address (AA:BB:CC:DD:EE:FF)"
+        default ""
+        help
+            Factory base MAC address of the ESP-A 'Mind' board. When non-empty
+            and BUNO_ALLOW_ANY_BOARD is disabled, booting on any other board
+            prints 'WRONG BOARD' and halts without driving peripheral pins.
 endmenu
 
 endmenu

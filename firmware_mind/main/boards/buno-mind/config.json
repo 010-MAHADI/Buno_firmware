@@ -1,0 +1,12 @@
+{
+    "type": "buno-mind",
+    "target": "esp32s3",
+    "builds": [
+        {
+            "name": "buno-mind",
+            "sdkconfig_append": [
+                "CONFIG_BUNO_ALLOW_ANY_BOARD=y"
+            ]
+        }
+    ]
+}
