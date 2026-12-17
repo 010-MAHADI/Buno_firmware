@@ -17,6 +17,7 @@ import pathlib
 import re
 import socket
 import sys
+from urllib.parse import urlparse
 
 SERVER_DIR = pathlib.Path(__file__).resolve().parent
 DEFAULT_ENV = SERVER_DIR / ".env"
@@ -35,12 +36,103 @@ DEFAULTS = {
     "EDGE_RATE": "0",
     "EDGE_PITCH": "10",
     "EDGE_VOLUME": "50",
+    "BUNO_VOICE": "main",
+    "BUNO_VOICE_ENGINE": "openvoice",
+    "BUNO_VOICE_SERVICE_URL": "http://host.docker.internal:8765/tts",
+    "BUNO_VOICE_TOKEN": "",
+    "BUNO_VOICE_REFERENCE_MAIN": "docs/voice_samples/reference/Buno_EMO_English_v1.mp3",
+    "BUNO_VOICE_REFERENCE_SECONDARY": "docs/voice_samples/reference/Buno_voice_2_English.mp3",
+    "BUNO_OPENVOICE_DIR": r"F:\Buno-Tools\OpenVoice",
+    "BUNO_VOICE_BASE_BN": "bn-BD-PradeepNeural",
+    "BUNO_VOICE_BASE_EN": "en-US-BrianNeural",
+    "BUNO_VOICE_RATE": "0",
+    "BUNO_VOICE_PITCH": "0",
+    "BUNO_VOICE_VOLUME": "50",
+    "BUNO_VOICE_TAU": "0.3",
+    "BUNO_VOICE_TTS_TIMEOUT": "120",
+    "BUNO_VOICE_HOST": "0.0.0.0",
+    "BUNO_VOICE_PORT": "8765",
     "HTTP_PROXY_URL": "",
     "HTTPS_PROXY_URL": "",
 }
 
 REQUIRED = ("GEMINI_API_KEY", "OPENAI_API_KEY")
 ALLOWED_LLM = ("GeminiLLM", "OpenAILLM")
+ALLOWED_VOICES = ("main", "secondary")
+ALLOWED_VOICE_ENGINES = ("openvoice", "edgetts")
+
+
+def _voice_reference_path(value: str) -> pathlib.Path:
+    path = pathlib.Path(value).expanduser()
+    if not path.is_absolute():
+        path = SERVER_DIR.parent / path
+    return path.resolve()
+
+
+def validate_voice_settings(env: dict[str, str]) -> None:
+    """Validate the selected voice backend and both source reference files."""
+    voice = env.get("BUNO_VOICE", "")
+    if voice not in ALLOWED_VOICES:
+        raise ValueError(f"BUNO_VOICE must be one of {', '.join(ALLOWED_VOICES)}")
+
+    engine = env.get("BUNO_VOICE_ENGINE", "")
+    if engine not in ALLOWED_VOICE_ENGINES:
+        raise ValueError(
+            f"BUNO_VOICE_ENGINE must be one of {', '.join(ALLOWED_VOICE_ENGINES)}"
+        )
+
+    for name, expected in (
+        ("BUNO_VOICE_BASE_BN", "bn-BD-PradeepNeural"),
+        ("BUNO_VOICE_BASE_EN", "en-US-BrianNeural"),
+    ):
+        if env.get(name) != expected:
+            raise ValueError(f"{name} must be {expected}")
+
+    token = env.get("BUNO_VOICE_TOKEN", "").strip()
+    if len(token) < 24 or "your_" in token.lower() or "replace_" in token.lower():
+        raise ValueError(
+            "BUNO_VOICE_TOKEN must be a locally generated secret of at least 24 characters"
+        )
+
+    for role, name in (
+        ("main", "BUNO_VOICE_REFERENCE_MAIN"),
+        ("secondary", "BUNO_VOICE_REFERENCE_SECONDARY"),
+    ):
+        raw_path = env.get(name, "").strip()
+        if not raw_path:
+            raise ValueError(f"{name} must point to the {role} reference MP3")
+        path = _voice_reference_path(raw_path)
+        if not path.is_file():
+            raise ValueError(f"{name} does not exist: {path}")
+
+    service_url = urlparse(env.get("BUNO_VOICE_SERVICE_URL", ""))
+    if service_url.scheme not in ("http", "https") or not service_url.netloc:
+        raise ValueError("BUNO_VOICE_SERVICE_URL must be an absolute HTTP(S) URL")
+
+    for name, low, high in (
+        ("BUNO_VOICE_RATE", -20, 20),
+        ("BUNO_VOICE_PITCH", -10, 20),
+        ("BUNO_VOICE_VOLUME", 0, 100),
+    ):
+        try:
+            value = int(env.get(name, ""))
+        except ValueError as exc:
+            raise ValueError(f"{name} must be an integer") from exc
+        if not low <= value <= high:
+            raise ValueError(f"{name} must be between {low} and {high}")
+
+    try:
+        tau = float(env.get("BUNO_VOICE_TAU", ""))
+        timeout = int(env.get("BUNO_VOICE_TTS_TIMEOUT", ""))
+        port = int(env.get("BUNO_VOICE_PORT", ""))
+    except ValueError as exc:
+        raise ValueError("BUNO_VOICE_TAU, BUNO_VOICE_TTS_TIMEOUT and BUNO_VOICE_PORT must be numeric") from exc
+    if not 0 < tau <= 1:
+        raise ValueError("BUNO_VOICE_TAU must be greater than 0 and at most 1")
+    if not 1 <= timeout <= 600:
+        raise ValueError("BUNO_VOICE_TTS_TIMEOUT must be between 1 and 600 seconds")
+    if not 1 <= port <= 65535:
+        raise ValueError("BUNO_VOICE_PORT must be between 1 and 65535")
 
 
 def parse_env_file(path: pathlib.Path) -> dict[str, str]:
@@ -107,6 +199,7 @@ def render_template(template_text: str, env: dict[str, str]) -> str:
             raise ValueError(f"Missing {key}: set it in server/.env (copy server/.env.example)")
     if (env.get("BUNO_LLM") or "GeminiLLM") not in ALLOWED_LLM:
         raise ValueError(f"BUNO_LLM must be one of {', '.join(ALLOWED_LLM)}")
+    validate_voice_settings(env)
 
     def replace(match: re.Match[str]) -> str:
         name, default = match.group(1), match.group(2)
@@ -141,7 +234,10 @@ def main(argv: list[str] | None = None) -> int:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(rendered, encoding="utf-8", newline="\n")
     # Never print secret values.
-    print(f"Wrote {args.output} (API keys redacted, lan_ip={env.get('PC_LAN_IP')}, llm={env.get('BUNO_LLM')})")
+    print(
+        f"Wrote {args.output} (secrets redacted, lan_ip={env.get('PC_LAN_IP')}, "
+        f"llm={env.get('BUNO_LLM')})"
+    )
     return 0
 
 

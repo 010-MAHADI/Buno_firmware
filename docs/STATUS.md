@@ -1,7 +1,7 @@
 # Buno Project Status
 
 **Current Milestone:** `M2` (Expressions + 30 Hz Lip-Sync — Mapped Procedural Faces)
-**Active Phase:** M2 CI Green (`40eff9bc`, Actions run `50072421650`); Part 2 server config renderer + Part 3 voice samples added. M1+M2 hardware verification pending (sensors/servo parts not arrived; only 2 ESP32-S3 boards in hand). Local server cloud E2E still blocked (no Docker/WSL2, no local API keys).
+**Active Phase:** M2 CI Green (`40eff9bc`, Actions run `50072421650`); Part 2 server config renderer + Part 3 candidate samples complete; Part 4 reference-based voice adapter and six clone samples implemented. Mahadi's listening decision, local server E2E, and M1+M2 hardware verification remain pending. G3 is not passed.
 **Last Updated:** 2026-12-17
 
 ## Gate Status (G1–G8)
@@ -49,6 +49,35 @@
   - Pitch independence verified by decoding MP3s with `ffmpeg` (mono 24 kHz PCM): `+0Hz` vs `+20Hz` at `rate=+0%` kept duration identical (English 4.152 s vs 4.152 s; Bangla 6.504 s vs 6.504 s) while spectral centroid rose (EN 1396→1547 Hz; BN 1023→1051 Hz), proving pitch raise does not speed up speech.
   - EdgeTTS service intermittently closed connections (WebSocket 1006) during generation; retried until complete, all 12 committed MP3s are non-truncated (sizes verified).
 
+- **Part 4 (Reference voice provider — implementation/testing, G3 pending):**
+  - The requested OpenVoice V2 checkout, CPU runtime, and converter checkpoint are already installed on `F:\Buno-Tools\OpenVoice`; no tool files or packages were installed on C:. The two supplied English references are retained in `docs/voice_samples/reference/`.
+  - Added an authenticated local HTTP adapter and upstream `CustomTTS` config. Bangla uses `bn-BD-PradeepNeural`, English uses `en-US-BrianNeural`; OpenVoice applies the selected main/secondary tone color. `BUNO_VOICE_ENGINE=edgetts` keeps language-aware base voices without conversion. `render_config.py` validates enums, the token, both reference paths, URL, and tuning ranges.
+  - Generated six OpenVoice sample clips (three requested test lines for each reference) under `docs/voice_samples/clone_test/`. The conversion pipeline completed, but voice quality is subjective and awaits Mahadi's listening decision. No voice is locked. GPT-SoVITS is not installed or compared; do that only if Mahadi finds the OpenVoice Bangla samples poor.
+  - Local service and renderer tests pass; the rendered YAML parses and selects upstream `CustomTTS`. The installed upstream source environment cannot import its provider yet because native `libopus` is missing. No claim is made that G3's cloud accuracy/latency target has passed. Runtime access to Microsoft EdgeTTS is online; the six samples are review artifacts, not offline phrase-bank assets.
+
+## Wi-Fi-Offline Voice and Behavior Plan (M10 phrase-bank assets)
+
+Without Wi-Fi, ESP-A keeps local wake-word detection (the custom “Buno” model remains **[VERIFY]**), and ESP-B continues autonomous expressions, touch response, and reflex behavior. ESP-A may play cached/pre-recorded phrases in the **main voice**; fresh TTS and cloud conversation are unavailable. Keep audio on ESP-A—never send audio over the A↔B UART link. Package approved phrases as compressed Opus/ADPCM assets in the M10 phrase bank (flash/SD), after Mahadi approves the main voice:
+
+1. “হ্যালো! আমি বুনো।”
+2. “হ্যাঁ, আমি শুনছি।”
+3. “তোমাকে দেখে খুব ভালো লাগছে!”
+4. “আমি এখন অফলাইনে আছি।”
+5. “ইন্টারনেট নেই, পরে আবার চেষ্টা করি।”
+6. “একটু অপেক্ষা করো।”
+7. “দুঃখিত, আমি বুঝতে পারিনি।”
+8. “আবার বলবে, প্লিজ?”
+9. “চলো, কিছু একটা খেলি!”
+10. “দারুণ!”
+11. “ধন্যবাদ!”
+12. “আমি একটু বিশ্রাম নিচ্ছি।”
+13. “আমাকে জাগাও!”
+14. “ব্যাটারি কম, চার্জ দিতে হবে।”
+15. “সাবধানে, সামনে কিনারা!”
+16. “ওহ! আমাকে তুলে নিয়েছ!”
+
+Record approved phrases dry and clearly, with consistent loudness and no added robot effect; trim silence, normalize, encode/cache, then verify every phrase offline on ESP-A. Add approved English equivalents only if Mahadi wants bilingual offline prompts.
+
 ## Hardware Verification Still Needed (M1 + M2)
 
 - Flash latest `buno-mind-firmware` and `buno-body-firmware` from run `50072421650` (via `'COM'`, merged bin at `0x0`; `CONFIG_BUNO_ALLOW_ANY_BOARD=y` still enabled).
@@ -58,5 +87,6 @@
 ## Exact Next Steps
 
 1. Benchmark M1+M2 hardware when ready (display + UART link only needs the two ESP32-S3 boards; mics/speaker still pending).
-2. Part 2 live E2E (Mahadi, with real keys): copy `server/.env.example` → `server/.env`, put real `GEMINI_API_KEY`/`OPENAI_API_KEY`, run `python server/render_config.py`, then `cd server && docker compose up -d` (Docker Desktop + WSL2 must be installed first). Run Bangla + English conversations via PC/phone mic+speaker, record latency/errors; switch `BUNO_LLM=OpenAILLM` and re-render to test GPT.
-3. Part 3: listen to `docs/voice_samples/cand1..4_{bn,en}.mp3` and choose a favorite (and optional pitch/rate tweak); then we set `EDGE_VOICE`/`EDGE_PITCH`/`EDGE_RATE` and wire the chosen English voice for per-language TTS.
+2. Part 2 live E2E (Mahadi): preserve any existing `server/.env`; only copy `.env.example` if `.env` does not exist, then merge missing voice settings without replacing secrets. After confirming Docker Desktop + WSL2 and user-supplied API keys, start the voice service, render config, and run `docker compose up -d`. Test Bangla + English via PC/phone mic+speaker, record latency/errors; switch `BUNO_LLM=OpenAILLM` and re-render to test GPT.
+3. Part 4: Mahadi listens to all six files in `docs/voice_samples/clone_test/` and chooses `main` or `secondary`. If OpenVoice Bangla sounds poor, install GPT-SoVITS under `F:\Buno-Tools\GPT-SoVITS`, run the same six-line test, and compare before selecting. No automatic voice lock.
+4. Once the voice is approved, add the chosen main-voice recordings to the M10 offline phrase bank; wake word, expressions, touch, and reflex must continue with Wi-Fi off.

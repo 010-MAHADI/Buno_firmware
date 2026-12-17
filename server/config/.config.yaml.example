@@ -35,7 +35,7 @@ selected_module:
   ASR: OpenaiASR
   LLM: ${BUNO_LLM}             # GeminiLLM (default) or OpenAILLM (GPT)
   VLLM: GeminiVLLM
-  TTS: EdgeTTS
+  TTS: BunoVoice
   Memory: nomem
   Intent: function_call
 
@@ -94,6 +94,18 @@ VLLM:
     api_key: ${GEMINI_API_KEY}
 
 TTS:
+  BunoVoice:
+    type: custom
+    url: "${BUNO_VOICE_SERVICE_URL}"
+    method: POST
+    format: mp3
+    tts_timeout: ${BUNO_VOICE_TTS_TIMEOUT}
+    headers:
+      Authorization: "Bearer ${BUNO_VOICE_TOKEN}"
+    params:
+      text: "{prompt_text}"
+      voice: "${BUNO_VOICE}"
+      engine: "${BUNO_VOICE_ENGINE}"
   EdgeTTS:
     type: edge
     # EdgeTTS pitch is in Hz and independent of rate; raising pitch does not speed up speech.

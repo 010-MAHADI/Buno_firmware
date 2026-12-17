@@ -2,6 +2,15 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Reference Voice Backend (2026-12-17)
+
+### Added & Changed
+- Added an authenticated local HTTP voice adapter for upstream `CustomTTS`, using OpenVoice V2 tone-color conversion with Bangla `bn-BD-PradeepNeural` and English `en-US-BrianNeural`; `BUNO_VOICE=main|secondary` selects the reference and `BUNO_VOICE_ENGINE=edgetts` selects the no-conversion fallback.
+- Extended `server/.env.example`, `server/config/.config.yaml.example`, and `server/render_config.py` with voice selection, reference paths, service credentials, and validation for values and required reference files. No API key or real service token was added.
+- Added six OpenVoice listening samples (the three required lines for both references) under `docs/voice_samples/clone_test/`. No voice is locked; Mahadi's listening decision remains pending. GPT-SoVITS comparison is deferred unless OpenVoice Bangla is judged poor.
+- Documented the M10 Wi-Fi-offline behavior and main-voice recording list in `docs/STATUS.md`; the wake word, expressions, touch, and reflex remain local, while fresh TTS and cloud conversation require connectivity.
+- Added renderer/service tests. G3 live cloud accuracy, latency, and hardware playback remain unverified.
+
 ## [Unreleased] — Server Config & Voice Samples (2026-12-17)
 
 ### Added
