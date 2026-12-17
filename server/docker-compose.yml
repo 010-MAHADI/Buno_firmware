@@ -1,6 +1,10 @@
 # Buno Voice/AI Server (Docker Minimal Setup — Host/PC/VPS ONLY, Never Flashed)
 # Based on xinnan-tech/xiaozhi-esp32-server (MIT)
 # See server/README.md before starting.
+#
+# IMPORTANT: upstream does NOT expand environment variables inside YAML.
+# Run `python server/render_config.py` first to generate server/data/.config.yaml
+# (gitignored) from server/.env + server/config/.config.yaml.example.
 
 services:
   xiaozhi-esp32-server:
@@ -12,9 +16,5 @@ services:
       - "8003:8003"   # HTTP / OTA / control endpoint (LAN only)
     environment:
       - TZ=Asia/Dhaka
-      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
-      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
     volumes:
       - ./data:/opt/xiaozhi-esp32-server/data
-    env_file:
-      - .env

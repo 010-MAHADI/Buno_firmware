@@ -24,6 +24,9 @@ dependencies.lock
 secrets.yaml
 server/data/
 server/logs/
+server/tmp/
+server/xiaozhi-esp32-server/
+server/.venv*/
 
 # OS / Editor
 .DS_Store

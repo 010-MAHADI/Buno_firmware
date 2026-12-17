@@ -1,13 +1,43 @@
-# Example minimal configuration for xinnan-tech/xiaozhi-esp32-server
-# Copy to server/data/.config.yaml (gitignored) and adjust API keys via .env or local config.
-# NEVER commit real API keys or tokens into git!
+# Buno local server override for xinnan-tech/xiaozhi-esp32-server (MIT).
+# This is a TEMPLATE with dollar-brace placeholders — do NOT put real secrets here.
+# Copy server/.env.example -> server/.env, fill keys, then run:
+#   python server/render_config.py
+# It writes server/data/.config.yaml (gitignored) which upstream merges over its
+# bundled config.yaml. Only overrides are listed here.
 
 server:
   ip: 0.0.0.0
   port: 8000
   http_port: 8003
+  # ESP-A uses ws://<PC-LAN-IP>:8000/xiaozhi/v1/ (auto-detected by render_config.py)
+  websocket: ws://${PC_LAN_IP}:8000/xiaozhi/v1/
+  timezone_offset: +6          # Asia/Dhaka
   auth:
-    enabled: false
+    enabled: false             # LAN-only development; enable + allowed_devices before public use
+
+log:
+  log_level: INFO
+  log_dir: tmp
+  log_file: "server.log"
+  data_dir: data
+
+delete_audio: true
+close_connection_no_voice_time: 120
+tts_timeout: 15
+tool_call_timeout: 30
+enable_greeting: true
+enable_stop_tts_notify: false
+
+selected_module:
+  VAD: SileroVAD
+  # Bangla ASR: OpenAI Whisper (`OpenaiASR`). Never use SenseVoice/FunASR for Bangla.
+  # Optional alternative: GroqASR (also Whisper large-v3-turbo) — change ASR below.
+  ASR: OpenaiASR
+  LLM: ${BUNO_LLM}             # GeminiLLM (default) or OpenAILLM (GPT)
+  VLLM: GeminiVLLM
+  TTS: EdgeTTS
+  Memory: nomem
+  Intent: function_call
 
 prompt: |
   You are Buno, a small friendly smart desktop companion robot inspired by EMO.
@@ -15,14 +45,63 @@ prompt: |
   Keep replies concise (1-2 short sentences unless asked for more).
   Never claim physical capabilities you do not currently have.
 
-selected_module:
-  VAD: SileroVAD
-  ASR: OpenAIASR        # Swap to Gemini/Whisper ASR for Bangla (SenseVoice lacks Bangla)
-  LLM: GeminiLLM        # Default: Gemini; switchable to OpenAI/ChatGPT
-  VLLM: GeminiVLLM      # Cloud vision when asked "what is this?"
-  TTS: EdgeTTS          # Bangla: bn-BD-PradeepNeural / bn-BD-NabanitaNeural (+ pitch tuning in M5)
-  Memory: nomem         # Enable mem_local_short later if desired
-  Intent: function_call
+ASR:
+  OpenaiASR:
+    type: openai
+    api_key: ${OPENAI_API_KEY}
+    base_url: https://api.openai.com/v1/audio/transcriptions
+    model_name: ${ASR_MODEL}
+    output_dir: tmp/
+  # Optional Whisper via Groq. To use: set selected_module.ASR: GroqASR and fill GROQ_API_KEY in server/.env.
+  GroqASR:
+    type: openai
+    api_key: ${GROQ_API_KEY}
+    base_url: https://api.groq.com/openai/v1/audio/transcriptions
+    model_name: whisper-large-v3-turbo
+    output_dir: tmp/
 
-# Configure provider blocks below in your local gitignored server/data/.config.yaml
-# per xinnan-tech/xiaozhi-esp32-server documentation (reference keys via env or local-only file).
+VAD:
+  SileroVAD:
+    type: silero
+    threshold: 0.5
+    threshold_low: 0.3
+    model_dir: models/snakers4_silero-vad
+    min_silence_duration_ms: 200
+
+LLM:
+  GeminiLLM:
+    type: gemini
+    api_key: ${GEMINI_API_KEY}
+    model_name: "${GEMINI_MODEL}"
+    http_proxy: "${HTTP_PROXY_URL}"
+    https_proxy: "${HTTPS_PROXY_URL}"
+  OpenAILLM:
+    type: openai
+    base_url: https://api.openai.com/v1
+    model_name: "${OPENAI_MODEL}"
+    api_key: ${OPENAI_API_KEY}
+    temperature: 0.7
+    max_tokens: 500
+    top_p: 1
+    frequency_penalty: 0
+
+VLLM:
+  GeminiVLLM:
+    # Gemini OpenAI-compatible endpoint for cloud vision (used from M6)
+    type: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    model_name: "${GEMINI_MODEL}"
+    api_key: ${GEMINI_API_KEY}
+
+TTS:
+  EdgeTTS:
+    type: edge
+    # EdgeTTS pitch is in Hz and independent of rate; raising pitch does not speed up speech.
+    voice: ${EDGE_VOICE}
+    rate: ${EDGE_RATE}
+    pitch: ${EDGE_PITCH}
+    volume: ${EDGE_VOLUME}
+    output_dir: tmp/
+
+# M2/M5 note: wakeup word list and plugin API keys use upstream defaults in
+# main/xiaozhi-server/config.yaml; override them here only if needed.
