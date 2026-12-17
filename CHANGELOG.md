@@ -4,10 +4,11 @@ All notable changes to the Buno project are documented in this file.
 
 ## [Unreleased] — Milestone M1 (2026-12-17)
 
-### Added
-- `shared` / `tools/gen_protocol.py`: Added `buno_frame_encode()` and `buno_frame_decode()` COBS + CRC16-CCITT C helpers in `protocol_gen.h`.
+### Added & Fixed
+- `shared` / `tools/gen_protocol.py`: Added `buno_frame_encode()` / `buno_frame_decode()` and stack-safe `*_with_scratch()` COBS + CRC16-CCITT C helpers in `protocol_gen.h`.
 - `firmware_body/` (`buno-body` `0.2.0`): Added clean-room ST7789 240×240 SPI2 display driver (`display.c`/`display.h`, `DISP_RES=GPIO14`, `DISP_BL=GPIO21` LEDC PWM, boot color bars, autonomous blinking vector face + link status indicator) and UART1 link server (`link.c`/`link.h`, `HELLO`, 5 Hz `HEARTBEAT` + state hash, `PING/PONG`, `STATE_SYNC`, 1.5s safe-state timeout, `A_RESET` GPIO4).
 - `firmware_mind/` (`buno-mind` `0.2.0`): Added `main/buno/link.h` & `main/buno/link.cc` UART1 client (`HELLO`, 5 Hz `HEARTBEAT`, 1 Hz `EXPR_SET` repeat, `STATE_SYNC` on hash mismatch, `PING/PONG`, 3s warn/retry, 10s `B_RESET` GPIO2, and `self.buno.link_status` / `self.buno.reset_body` / `self.buno.set_gaze` MCP tools) hooked into `BunoMindBoard`.
+- Verified green M1 CI run `50045667660` (`24003b93`) across `host-tests`, `build-mind`, and `build-body`.
 
 ## [0.1.0-m0] — Milestone M0 Foundation (2026-12-16)
 
