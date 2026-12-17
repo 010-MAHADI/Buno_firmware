@@ -16,3 +16,8 @@ Speech rate and pitch are configured independently; the default rate adjustment 
 | secondary | bangla weather | `secondary_bangla_weather.mp3` | 25077 bytes | 3.13 s |
 
 English and Bangla use their own matching approved reference recordings for each voice role. OpenVoice converts tone color only; the EdgeTTS base determines pronunciation, accent, and emotion. No voice is selected or locked by generating these samples; Mahadi's listening decision is pending.
+
+OpenVoice does not fine-tune a complete speaker model, so these clips may not
+match the reference timbre or delivery exactly. A successful conversion only
+confirms that the selected reference was applied; Mahadi must judge whether the
+result is acceptable.

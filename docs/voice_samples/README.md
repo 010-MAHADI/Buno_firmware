@@ -19,9 +19,15 @@ pronunciation base only: its unconverted voice, other library voices, and old
 candidate clips must never be used as Buno's output. Configuration validation
 locks the reference paths to the four approved files.
 
+OpenVoice performs tone-color conversion; it is not a speaker-fine-tuned
+voice-cloning model. Its output can still differ in timbre, age, and delivery
+from a short reference recording. Treat the clone-test files as approximate
+listening samples, not proof of an exact match.
+
 No final voice is locked. Mahadi will listen to the comparison clips and decide.
-If Mahadi judges OpenVoice's Bangla quality poor, GPT-SoVITS can be evaluated
-with these same references before any final voice selection.
+GPT-SoVITS is not currently a bilingual alternative: its upstream README lists
+English, Japanese, Korean, Cantonese, and Chinese cross-lingual support, but not
+Bangla.
 
 ## Clone comparison samples
 

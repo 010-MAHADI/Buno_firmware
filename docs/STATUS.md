@@ -2,7 +2,7 @@
 
 **Current Milestone:** `M2` (Expressions + 30 Hz Lip-Sync — Mapped Procedural Faces)
 **Active Phase:** M2 CI Green (`40eff9bc`, Actions run `50072421650`); Part 2 server config renderer + Part 3 candidate samples complete; Part 4 reference-based voice adapter and six clone samples implemented. Mahadi's listening decision, local server E2E, and M1+M2 hardware verification remain pending. G3 is not passed.
-**Last Updated:** 2026-12-17
+**Last Updated:** 2026-12-18
 
 ## Gate Status (G1–G8)
 
@@ -49,11 +49,13 @@
   - Pitch independence verified by decoding MP3s with `ffmpeg` (mono 24 kHz PCM): `+0Hz` vs `+20Hz` at `rate=+0%` kept duration identical (English 4.152 s vs 4.152 s; Bangla 6.504 s vs 6.504 s) while spectral centroid rose (EN 1396→1547 Hz; BN 1023→1051 Hz), proving pitch raise does not speed up speech.
   - EdgeTTS service intermittently closed connections (WebSocket 1006) during generation; retried until complete, all 12 committed MP3s are non-truncated (sizes verified).
 
-- **Part 4 (Four-reference voice provider — updated 2026-12-17, G3 pending):**
+- **Part 4 (Four-reference voice provider — updated 2026-12-18, G3 pending):**
   - Only four approved immutable voice sources are allowed: English main `docs/voice_samples/reference/Buno_EMO_English_v1.mp3`, Bangla main `docs/voice_samples/reference/Buno Bangla main voice.mp3`, English secondary `docs/voice_samples/reference/Buno_voice_2_English.mp3`, and Bangla secondary `docs/voice_samples/reference/Buno Bangla secondary.mp3`. Do not modify, delete, or add reference files without Mahadi's approval.
   - `BUNO_VOICE=main|secondary` selects its English+Bangla reference pair. OpenVoice conversion is mandatory for every generated response and uses the matching language-and-role sample. EdgeTTS `bn-BD-PradeepNeural` / `en-US-BrianNeural` is an intermediate base only; no unconverted EdgeTTS or library voice can be served. Renderer locks all four configured reference paths to the approved filenames.
-  - Six test outputs under `docs/voice_samples/clone_test/` use main and secondary in both languages (one English and two Bangla lines each); Mahadi's listening decision is pending. GPT-SoVITS comparison is not run unless Mahadi judges OpenVoice Bangla quality poor; use the same four references if approved.
-  - Voice service and renderer tests pass; rendered YAML parses and selects upstream `CustomTTS`. The local upstream source environment cannot import its provider yet because native `libopus` is missing. G3 live cloud accuracy/latency and hardware playback remain unverified. These generated clips are listening samples, not offline phrase-bank assets.
+  - Six test outputs under `docs/voice_samples/clone_test/` use main and secondary in both languages (one English and two Bangla lines each). Mahadi reports the reference timbre does not match the generated voice; no voice is approved or locked.
+  - **Routing issue found and corrected locally (2026-12-18):** the existing ignored `server/data/.config.yaml` still selected direct `EdgeTTS`, and ignored `server/.env` had no `BUNO_VOICE_TOKEN`, preventing config regeneration. Generated a local-only random token and re-rendered; the YAML now selects `BunoVoice` (`custom`, `engine: openvoice`). The token and rendered config are gitignored and were not committed.
+  - Started the OpenVoice adapter on localhost and verified all six test lines through its authenticated HTTP endpoint; every request returned HTTP 200 `audio/mpeg`. Role/language-specific target embeddings are distinct. However, OpenVoice is tone-color conversion, not full speaker fine-tuning, so it cannot guarantee an exact match to the short reference recordings (about 5.0–7.8 seconds each); source prosody and other voice traits remain.
+  - GPT-SoVITS was checked but not installed: its upstream README documents cross-lingual English, Japanese, Korean, Cantonese, and Chinese, not Bengali, so it cannot currently provide the required bilingual same-voice path. Docker is unavailable here; the upstream XiaoZhi server could not be restarted and G3 live cloud accuracy/latency and hardware playback remain unverified. These generated clips are listening samples, not offline phrase-bank assets.
 
 ## Wi-Fi-Offline Voice and Behavior Plan (M10 phrase-bank assets)
 
@@ -88,5 +90,5 @@ Record approved phrases dry and clearly, with consistent loudness and no added r
 
 1. Benchmark M1+M2 hardware when ready (display + UART link only needs the two ESP32-S3 boards; mics/speaker still pending).
 2. Part 2 live E2E (Mahadi): preserve any existing `server/.env`; only copy `.env.example` if `.env` does not exist, then merge missing voice settings without replacing secrets. After confirming Docker Desktop + WSL2 and user-supplied API keys, start the voice service, render config, and run `docker compose up -d`. Test Bangla + English via PC/phone mic+speaker, record latency/errors; switch `BUNO_LLM=OpenAILLM` and re-render to test GPT.
-3. Part 4: Mahadi listens to all six files in `docs/voice_samples/clone_test/` and chooses `main` or `secondary`. If OpenVoice Bangla sounds poor, install GPT-SoVITS under `F:\Buno-Tools\GPT-SoVITS`, run the same six-line test, and compare before selecting. No automatic voice lock.
+3. Part 4: Mahadi listens to all six files in `docs/voice_samples/clone_test/`. Do not lock either voice. GPT-SoVITS is not a bilingual fallback while Bengali is unsupported; any different model or additional reference recordings require Mahadi's approval and must use only the approved voice identity.
 4. Once the voice is approved, add the chosen main-voice recordings to the M10 offline phrase bank; wake word, expressions, touch, and reflex must continue with Wi-Fi off.

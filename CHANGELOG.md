@@ -2,6 +2,17 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Fix Voice Routing and Diagnose Reference Similarity (2026-12-18)
+
+### Fixed
+- Found the local rendered XiaoZhi config still selected direct `EdgeTTS`; an empty `BUNO_VOICE_TOKEN` had blocked re-rendering. Generated a local-only token in ignored `server/.env` and re-rendered `server/data/.config.yaml` to select `BunoVoice` with the mandatory OpenVoice adapter.
+- Verified the rendered YAML selects `BunoVoice`/`custom` and the local authenticated adapter returned MP3 audio for all six main/secondary English and Bangla test lines.
+
+### Notes
+- OpenVoice transfers tone color from a reference but is not a full speaker-fine-tuned clone; generated timbre and delivery can still differ from the recording.
+- GPT-SoVITS upstream documents English, Japanese, Korean, Cantonese, and Chinese cross-lingual support, not Bengali. It was not installed because it cannot provide the required bilingual same-voice comparison.
+- Docker is unavailable on this PC, so the upstream XiaoZhi server could not be restarted for a full server E2E test. Mahadi's final voice decision remains pending.
+
 ## [Unreleased] — Lock Voice Generation to Four Approved References (2026-12-17)
 
 ### Changed
