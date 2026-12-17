@@ -19,6 +19,8 @@ HEARTBEAT_HZ = 5
 BODY_SAFE_TIMEOUT_MS = 1500
 MIND_WARN_TIMEOUT_MS = 3000
 RESET_SILENCE_MS = 10000
+MOUTH_LEVEL_HZ = 30
+MOUTH_STALE_MS = 100
 
 FLAG_ACK_REQ = 0x01
 FLAG_IS_RETRY = 0x02
@@ -26,22 +28,26 @@ FLAG_IS_RETRY = 0x02
 class Role:
     MIND = 1
     BODY = 2
+    COUNT = 2
 
 class ServoPowerMode:
     OFF = 0
     RELAX = 1
     ON = 2
+    COUNT = 3
 
 class MotionState:
     IDLE = 0
     WALKING = 1
     BLOCKED = 2
     DOCKED = 3
+    COUNT = 4
 
 class TouchKind:
     TAP = 1
     LONG = 2
     STROKE = 3
+    COUNT = 3
 
 class MotionEvent:
     LIFTED = 1
@@ -49,6 +55,7 @@ class MotionEvent:
     UPSIDE_DOWN = 3
     FREE_FALL = 4
     SET_DOWN = 5
+    COUNT = 5
 
 class PowerWarnLevel:
     NOTICE_30 = 1
@@ -56,6 +63,7 @@ class PowerWarnLevel:
     CRITICAL_12 = 3
     SHUTDOWN_8 = 4
     SHUTTING_DOWN = 5
+    COUNT = 5
 
 class MoveCmd:
     STOP = 0
@@ -63,6 +71,36 @@ class MoveCmd:
     BACKWARD = 2
     LEFT = 3
     RIGHT = 4
+    COUNT = 5
+
+class ExprBase:
+    NEUTRAL = 0
+    HAPPY = 1
+    JOY = 2
+    LAUGHING = 3
+    LOVE = 4
+    MISCHIEVOUS = 5
+    EMBARRASSED = 6
+    SURPRISED = 7
+    SHOCKED = 8
+    THINKING = 9
+    WINK = 10
+    SMUG = 11
+    PROUD = 12
+    CONFUSED = 13
+    LISTENING = 14
+    SAD = 15
+    CRYING = 16
+    SLEEPY = 17
+    ANGRY = 18
+    ALERT = 19
+    OFFLINE = 20
+    COUNT = 21
+
+class ExprModifier:
+    NONE = 0
+    TALKING = 1
+    COUNT = 2
 
 class MsgId:
     HELLO = 0x01

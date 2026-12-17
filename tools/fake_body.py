@@ -9,11 +9,15 @@ import time
 from buno_protocol import (
     FRAME_DELIMITER,
     LINK_BAUD_RATE,
+    MOUTH_STALE_MS,
+    ExprBase,
+    ExprModifier,
     Frame,
     MsgId,
     PROTO_VERSION_MAJOR,
     PROTO_VERSION_MINOR,
     Role,
+    ServoPowerMode,
     pack_payload,
     unpack_payload,
 )
@@ -38,6 +42,140 @@ def build_heartbeat(seq: int, uptime_ms: int, state_hash: int = 0, battery_mv: i
     return Frame(MsgId.HEARTBEAT, 0, seq, payload).encode()
 
 
+def _signed16(value: int) -> int:
+    value &= 0xFFFF
+    return value - 0x10000 if value & 0x8000 else value
+
+
+def _clamp(value: int, lo: int, hi: int) -> int:
+    return lo if value < lo else (hi if value > hi else value)
+
+
+class BodySim:
+    """Minimal host model of ESP-B M2 state, validation and lip-sync aging."""
+
+    def __init__(self) -> None:
+        self.connected = False
+        self.ever_connected = False
+        self.state = {
+            "expr_base": ExprBase.NEUTRAL,
+            "expr_intensity": 1,
+            "expr_modifier": ExprModifier.NONE,
+            "gaze_x": 0,
+            "gaze_y": 0,
+            "brightness_mode": 0,
+            "brightness_val": 80,
+            "speaking": 0,
+            "servo_power": ServoPowerMode.OFF,
+        }
+        self.mouth_level = 0
+        self.mouth_ts_ms = 0
+        self.mouth_rx_ms = 0
+        self.has_mouth_frame = False
+        self.rejected = 0
+        self.accepted_mouth_frames = 0
+        self.dropped_mouth_frames = 0
+
+    def reset_mouth(self) -> None:
+        self.mouth_level = 0
+        self.mouth_ts_ms = 0
+        self.mouth_rx_ms = 0
+        self.has_mouth_frame = False
+
+    def _on_mouth_frame(self, level: int, ts_ms: int, now_ms: int) -> bool:
+        level = _clamp(level, 0, 100)
+        if self.has_mouth_frame:
+            dts = _signed16(ts_ms - self.mouth_ts_ms)
+            if dts <= 0:
+                return False
+            drx = now_ms - self.mouth_rx_ms
+            if drx < 0:
+                drx = 0
+            if drx - dts > MOUTH_STALE_MS:
+                return False
+        self.mouth_level = level
+        self.mouth_ts_ms = ts_ms & 0xFFFF
+        self.mouth_rx_ms = now_ms
+        self.has_mouth_frame = True
+        self.accepted_mouth_frames += 1
+        return True
+
+    def handle_frame(self, frame: Frame, now_ms: int) -> bool:
+        try:
+            fields, tail = unpack_payload(frame.msg_type, frame.payload)
+        except ValueError:
+            self.rejected += 1
+            return False
+        if tail:
+            self.rejected += 1
+            return False
+
+        msg = frame.msg_type
+        if msg == MsgId.HELLO:
+            self.connected = True
+            self.ever_connected = True
+        elif msg == MsgId.EXPR_SET:
+            if not self._valid_expression(fields["base"], fields["intensity"], fields["modifier"]):
+                self.rejected += 1
+                return False
+            self.state["expr_base"] = fields["base"]
+            self.state["expr_intensity"] = fields["intensity"]
+            self.state["expr_modifier"] = fields["modifier"]
+        elif msg == MsgId.GAZE_SET:
+            self.state["gaze_x"] = _clamp(fields["x"], -10, 10)
+            self.state["gaze_y"] = _clamp(fields["y"], -10, 10)
+        elif msg == MsgId.BRIGHTNESS:
+            self.state["brightness_mode"] = 1 if fields["auto_mode"] else 0
+            self.state["brightness_val"] = _clamp(fields["value"], 0, 100)
+        elif msg == MsgId.SPEAKING_STATE:
+            if fields["speaking"] > 1:
+                self.rejected += 1
+                return False
+            if self.state["speaking"] != fields["speaking"]:
+                self.reset_mouth()
+            self.state["speaking"] = fields["speaking"]
+        elif msg == MsgId.MOUTH_LEVEL:
+            if not self._on_mouth_frame(fields["level"], fields["ts_ms"], now_ms):
+                self.dropped_mouth_frames += 1
+                return False
+        elif msg == MsgId.STATE_SYNC:
+            if self._valid_expression(
+                fields["expr_base"], fields["expr_intensity"], fields["expr_modifier"]
+            ):
+                self.state["expr_base"] = fields["expr_base"]
+                self.state["expr_intensity"] = fields["expr_intensity"]
+                self.state["expr_modifier"] = fields["expr_modifier"]
+            else:
+                self.rejected += 1
+            self.state["gaze_x"] = _clamp(fields["gaze_x"], -10, 10)
+            self.state["gaze_y"] = _clamp(fields["gaze_y"], -10, 10)
+            self.state["brightness_mode"] = 1 if fields["brightness_mode"] else 0
+            self.state["brightness_val"] = _clamp(fields["brightness_val"], 0, 100)
+            speaking = 1 if fields["speaking"] else 0
+            if self.state["speaking"] != speaking:
+                self.reset_mouth()
+            self.state["speaking"] = speaking
+            if fields["servo_power"] < ServoPowerMode.COUNT:
+                self.state["servo_power"] = fields["servo_power"]
+        return True
+
+    @staticmethod
+    def _valid_expression(base: int, intensity: int, modifier: int) -> bool:
+        return (
+            0 <= base < ExprBase.COUNT
+            and 1 <= intensity <= 3
+            and 0 <= modifier < ExprModifier.COUNT
+        )
+
+    def current_mouth_level(self, now_ms: int) -> int:
+        if not self.state["speaking"] or not self.has_mouth_frame:
+            return 0
+        age = (now_ms - self.mouth_rx_ms) & 0xFFFFFFFF
+        if age > MOUTH_STALE_MS:
+            return 0
+        return self.mouth_level
+
+
 def run_body_serial(port: str, baud: int) -> int:
     try:
         import serial  # type: ignore
@@ -48,6 +186,7 @@ def run_body_serial(port: str, baud: int) -> int:
     seq = 1
     start = time.monotonic()
     rx_buf = bytearray()
+    sim = BodySim()
     with serial.Serial(port, baudrate=baud, timeout=0.05) as ser:
         ser.write(build_hello(seq))
         seq += 1
@@ -56,8 +195,9 @@ def run_body_serial(port: str, baud: int) -> int:
         try:
             while True:
                 now = time.monotonic()
+                now_ms = int((now - start) * 1000)
                 if now - last_hb >= 0.2:
-                    ser.write(build_heartbeat(seq, int((now - start) * 1000)))
+                    ser.write(build_heartbeat(seq, now_ms))
                     seq = (seq + 1) & 0xFFFF
                     last_hb = now
                 chunk = ser.read(256)
@@ -71,8 +211,13 @@ def run_body_serial(port: str, baud: int) -> int:
                             continue
                         try:
                             frame = Frame.decode(raw_frame)
+                            sim.handle_frame(frame, now_ms)
                             fields, tail = unpack_payload(frame.msg_type, frame.payload)
-                            print(f"BODY RX type=0x{frame.msg_type:02X} seq={frame.seq} fields={fields} tail_len={len(tail)}")
+                            print(
+                                f"BODY RX type=0x{frame.msg_type:02X} seq={frame.seq} "
+                                f"fields={fields} mouth={sim.current_mouth_level(now_ms)} "
+                                f"expr={sim.state['expr_base']} tail_len={len(tail)}"
+                            )
                         except Exception as exc:
                             print(f"BODY RX decode error: {exc}")
         except KeyboardInterrupt:
@@ -84,7 +229,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Buno Fake Body simulator (ESP-B over UART1)")
     parser.add_argument("--port", help="Serial COM port connected to ESP-A UART1 bridge")
     parser.add_argument("--baud", type=int, default=LINK_BAUD_RATE)
-    parser.add_argument("--self-test", action="store_true", help="Verify packet builders without serial hardware")
+    parser.add_argument("--self-test", action="store_true", help="Verify packet builders and M2 state model without serial hardware")
     args = parser.parse_args()
 
     if args.self_test or not args.port:
@@ -93,7 +238,41 @@ def main() -> int:
         assert len(parts) == 2
         for p in parts:
             Frame.decode(p)
-        print("fake_body self-test OK (2 frames encoded and decoded).")
+
+        sim = BodySim()
+        sim.handle_frame(Frame(MsgId.HELLO, 0, 1, pack_payload(
+            MsgId.HELLO, PROTO_VERSION_MAJOR, PROTO_VERSION_MINOR, 0, 0, 1, Role.MIND, 1
+        )), 0)
+        assert sim.connected
+
+        def feed(msg_type: int, *values: int) -> bool:
+            frame = Frame(msg_type, 0, 1, pack_payload(msg_type, *values))
+            return sim.handle_frame(frame, feed.now_ms)
+
+        feed.now_ms = 0
+        assert feed(MsgId.EXPR_SET, ExprBase.HAPPY, 2, ExprModifier.NONE, 1000)
+        assert sim.state["expr_base"] == ExprBase.HAPPY
+        assert not feed(MsgId.EXPR_SET, 99, 2, 0, 1000)
+        assert sim.state["expr_base"] == ExprBase.HAPPY
+        assert feed(MsgId.GAZE_SET, 50, -50, 50)
+        assert sim.state["gaze_x"] == 10 and sim.state["gaze_y"] == -10
+        assert feed(MsgId.BRIGHTNESS, 0, 150)
+        assert sim.state["brightness_val"] == 100
+        assert feed(MsgId.SPEAKING_STATE, 1)
+        feed.now_ms = 1000
+        assert feed(MsgId.MOUTH_LEVEL, 42, 1000)
+        assert sim.current_mouth_level(1000) == 42
+        assert sim.current_mouth_level(1100) == 42
+        assert sim.current_mouth_level(1101) == 0  # stale >100 ms
+        feed.now_ms = 1033
+        assert feed(MsgId.MOUTH_LEVEL, 55, 1033)
+        assert sim.current_mouth_level(1033) == 55
+        feed.now_ms = 1066
+        assert not feed(MsgId.MOUTH_LEVEL, 66, 1000)  # out-of-order timestamp
+        assert sim.current_mouth_level(1033) == 55
+        assert feed(MsgId.SPEAKING_STATE, 0)
+        assert sim.current_mouth_level(1033) == 0
+        print("fake_body self-test OK (packets + M2 expression/lip-sync state model).")
         return 0
 
     return run_body_serial(args.port, args.baud)

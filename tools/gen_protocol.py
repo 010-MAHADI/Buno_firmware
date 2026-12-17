@@ -150,6 +150,8 @@ def _render_c_header(schema: dict[str, Any]) -> str:
         f"#define BUNO_BODY_SAFE_TIMEOUT_MS {meta['body_safe_timeout_ms']}",
         f"#define BUNO_MIND_WARN_TIMEOUT_MS {meta['mind_warn_timeout_ms']}",
         f"#define BUNO_RESET_SILENCE_MS    {meta['reset_silence_ms']}",
+        f"#define BUNO_MOUTH_LEVEL_HZ      {meta['mouth_level_hz']}",
+        f"#define BUNO_MOUTH_STALE_MS      {meta['mouth_stale_ms']}",
         "#define BUNO_FRAME_MAX_RAW_SIZE  (6u + BUNO_PROTO_MAX_PAYLOAD + 2u)",
         "#define BUNO_FRAME_MAX_WIRE_SIZE (BUNO_FRAME_MAX_RAW_SIZE + (BUNO_FRAME_MAX_RAW_SIZE / 254u) + 3u)",
         "",
@@ -170,6 +172,7 @@ def _render_c_header(schema: dict[str, Any]) -> str:
         lines.append(f"typedef enum {{")
         for k, v in items.items():
             lines.append(f"    BUNO_{enum_name.upper()}_{k} = {v},")
+        lines.append(f"    BUNO_{enum_name.upper()}_COUNT = {len(items)},")
         lines.append(f"}} buno_{enum_name}_t;")
         lines.append("")
 
@@ -388,6 +391,8 @@ def _render_python(schema: dict[str, Any]) -> str:
         f"BODY_SAFE_TIMEOUT_MS = {meta['body_safe_timeout_ms']}",
         f"MIND_WARN_TIMEOUT_MS = {meta['mind_warn_timeout_ms']}",
         f"RESET_SILENCE_MS = {meta['reset_silence_ms']}",
+        f"MOUTH_LEVEL_HZ = {meta['mouth_level_hz']}",
+        f"MOUTH_STALE_MS = {meta['mouth_stale_ms']}",
         "",
     ]
     for name, val in flags.items():
@@ -398,6 +403,7 @@ def _render_python(schema: dict[str, Any]) -> str:
         lines.append(f"class {enum_name.title().replace('_', '')}:")
         for k, v in items.items():
             lines.append(f"    {k} = {v}")
+        lines.append(f"    COUNT = {len(items)}")
         lines.append("")
 
     lines.append("class MsgId:")

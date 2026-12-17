@@ -10,6 +10,7 @@
 #include "board_guard.h"
 #include "board_pins.h"
 #include "display.h"
+#include "expression.h"
 #include "link.h"
 #include "protocol_gen.h"
 
@@ -52,26 +53,36 @@ static buno_disp_link_state_t current_disp_link_state(void) {
 static void display_task(void *arg) {
     (void)arg;
     buno_display_show_color_bars();
-    vTaskDelay(pdMS_TO_TICKS(1500));
+    vTaskDelay(pdMS_TO_TICKS(1200));
 
     TickType_t last_wake = xTaskGetTickCount();
-    uint32_t frame = 0;
+    buno_idle_t idle;
+    uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000LL);
+    buno_idle_init(&idle, now_ms, 0x42554E4Fu); /* "BUNO" */
+
     while (true) {
         buno_body_state_t st;
         buno_link_get_state(&st);
+        now_ms = (uint32_t)(esp_timer_get_time() / 1000LL);
 
-        /* Autonomous 150ms blink every ~3.5 seconds even when ESP-A is absent. */
-        uint32_t phase = frame % 105u;
-        bool blink_closed = (phase >= 100u);
+        bool blink_closed = false;
+        int8_t idle_dx = 0;
+        int8_t idle_dy = 0;
+        buno_idle_update(&idle, now_ms, &blink_closed, &idle_dx, &idle_dy);
+        uint8_t mouth = buno_link_get_mouth_level(now_ms);
 
-        buno_display_render_face(
+        buno_display_render_expression(
             st.expr_base,
+            st.expr_intensity,
+            st.expr_modifier,
             st.gaze_x,
             st.gaze_y,
             blink_closed,
+            mouth,
+            idle_dx,
+            idle_dy,
             current_disp_link_state()
         );
-        frame++;
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(33));
     }
 }
@@ -99,7 +110,7 @@ void app_main(void) {
 
     init_safe_boot_pins();
     buno_display_init();
-    buno_link_init(0, 2, 0);
+    buno_link_init(0, 3, 0);
 
     xTaskCreatePinnedToCore(display_task, "buno_display", 4096, NULL, 4, NULL, 1);
 

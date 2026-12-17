@@ -14,6 +14,10 @@ meta:
   body_safe_timeout_ms: 1500
   mind_warn_timeout_ms: 3000
   reset_silence_ms: 10000
+  # M2 lip-sync: ESP-A sends MOUTH_LEVEL at 30 Hz while speaking; ESP-B treats
+  # a mouth frame / level older than 100 ms as stale and closes the mouth.
+  mouth_level_hz: 30
+  mouth_stale_ms: 100
 
 flags:
   ACK_REQ: 0x01
@@ -54,6 +58,32 @@ enums:
     BACKWARD: 2
     LEFT: 3
     RIGHT: 4
+  # M2 mapped procedural expressions (21 bases). Keep IDs append-only.
+  expr_base:
+    NEUTRAL: 0
+    HAPPY: 1
+    JOY: 2
+    LAUGHING: 3
+    LOVE: 4
+    MISCHIEVOUS: 5
+    EMBARRASSED: 6
+    SURPRISED: 7
+    SHOCKED: 8
+    THINKING: 9
+    WINK: 10
+    SMUG: 11
+    PROUD: 12
+    CONFUSED: 13
+    LISTENING: 14
+    SAD: 15
+    CRYING: 16
+    SLEEPY: 17
+    ANGRY: 18
+    ALERT: 19
+    OFFLINE: 20
+  expr_modifier:
+    NONE: 0
+    TALKING: 1
 
 messages:
   - id: 0x01

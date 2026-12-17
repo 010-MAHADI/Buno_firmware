@@ -11,6 +11,7 @@
 
 #include "board_pins.h"
 #include "display.h"
+#include "expression.h"
 #include "protocol_gen.h"
 
 static const char *TAG = "buno_link_body";
@@ -29,8 +30,10 @@ static buno_body_state_t s_state = {
     .servo_power = BUNO_SERVO_POWER_MODE_OFF,
 };
 
+static buno_lipsync_t s_lipsync;
+
 static uint8_t s_fw_major = 0;
-static uint8_t s_fw_minor = 2;
+static uint8_t s_fw_minor = 3;
 static uint8_t s_fw_patch = 0;
 
 static uint16_t s_tx_seq = 1;
@@ -110,11 +113,24 @@ void buno_link_pulse_a_reset(void) {
     gpio_set_direction(A_RESET, GPIO_MODE_INPUT);
 }
 
+static int8_t clamp_gaze(int value) {
+    if (value < -10) return -10;
+    if (value > 10) return 10;
+    return (int8_t)value;
+}
+
+static uint8_t clamp_brightness(int value) {
+    if (value < 0) return 0;
+    if (value > 100) return 100;
+    return (uint8_t)value;
+}
+
 static void enter_safe_state(void) {
     gpio_set_level(SERVO_EN, 0);
     portENTER_CRITICAL(&s_state_mux);
     s_state.servo_power = BUNO_SERVO_POWER_MODE_OFF;
     s_state.speaking = 0;
+    buno_lipsync_reset(&s_lipsync);
     portEXIT_CRITICAL(&s_state_mux);
 }
 
@@ -167,6 +183,13 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
             if (hdr->len == sizeof(buno_msg_expr_set_t)) {
                 buno_msg_expr_set_t m;
                 memcpy(&m, payload, sizeof(m));
+                if (!buno_expr_valid_base(m.base) ||
+                    !buno_expr_valid_intensity(m.intensity) ||
+                    !buno_expr_valid_modifier(m.modifier)) {
+                    ESP_LOGW(TAG, "Ignoring invalid EXPR_SET base=%u intensity=%u modifier=%u",
+                             (unsigned)m.base, (unsigned)m.intensity, (unsigned)m.modifier);
+                    break;
+                }
                 portENTER_CRITICAL(&s_state_mux);
                 s_state.expr_base = m.base;
                 s_state.expr_intensity = m.intensity;
@@ -180,8 +203,8 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
                 buno_msg_gaze_set_t m;
                 memcpy(&m, payload, sizeof(m));
                 portENTER_CRITICAL(&s_state_mux);
-                s_state.gaze_x = m.x;
-                s_state.gaze_y = m.y;
+                s_state.gaze_x = clamp_gaze(m.x);
+                s_state.gaze_y = clamp_gaze(m.y);
                 portEXIT_CRITICAL(&s_state_mux);
             }
             break;
@@ -190,11 +213,40 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
             if (hdr->len == sizeof(buno_msg_brightness_t)) {
                 buno_msg_brightness_t m;
                 memcpy(&m, payload, sizeof(m));
+                uint8_t mode = m.auto_mode ? 1u : 0u;
+                uint8_t val = clamp_brightness((int)m.value);
                 portENTER_CRITICAL(&s_state_mux);
-                s_state.brightness_mode = m.auto_mode;
-                s_state.brightness_val = m.value;
+                s_state.brightness_mode = mode;
+                s_state.brightness_val = val;
                 portEXIT_CRITICAL(&s_state_mux);
-                buno_display_set_brightness(m.value);
+                buno_display_set_brightness(val);
+            }
+            break;
+
+        case BUNO_MSG_MOUTH_LEVEL:
+            if (hdr->len == sizeof(buno_msg_mouth_level_t)) {
+                buno_msg_mouth_level_t m;
+                memcpy(&m, payload, sizeof(m));
+                uint32_t now_ms = uptime_ms();
+                portENTER_CRITICAL(&s_state_mux);
+                buno_lipsync_on_frame(&s_lipsync, m.level, m.ts_ms, now_ms);
+                portEXIT_CRITICAL(&s_state_mux);
+            }
+            break;
+
+        case BUNO_MSG_SPEAKING_STATE:
+            if (hdr->len == sizeof(buno_msg_speaking_state_t)) {
+                buno_msg_speaking_state_t m;
+                memcpy(&m, payload, sizeof(m));
+                if (m.speaking > 1u) {
+                    break;
+                }
+                portENTER_CRITICAL(&s_state_mux);
+                if (s_state.speaking != m.speaking) {
+                    buno_lipsync_reset(&s_lipsync);
+                }
+                s_state.speaking = m.speaking;
+                portEXIT_CRITICAL(&s_state_mux);
             }
             break;
 
@@ -202,18 +254,31 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
             if (hdr->len == sizeof(buno_msg_state_sync_t)) {
                 buno_msg_state_sync_t m;
                 memcpy(&m, payload, sizeof(m));
+                bool expr_ok = buno_expr_valid_base(m.expr_base) &&
+                               buno_expr_valid_intensity(m.expr_intensity) &&
+                               buno_expr_valid_modifier(m.expr_modifier);
+                uint8_t speaking = m.speaking ? 1u : 0u;
+                uint8_t brightness_mode = m.brightness_mode ? 1u : 0u;
+                uint8_t brightness_val = clamp_brightness((int)m.brightness_val);
                 portENTER_CRITICAL(&s_state_mux);
-                s_state.expr_base = m.expr_base;
-                s_state.expr_intensity = m.expr_intensity;
-                s_state.expr_modifier = m.expr_modifier;
-                s_state.gaze_x = m.gaze_x;
-                s_state.gaze_y = m.gaze_y;
-                s_state.brightness_mode = m.brightness_mode;
-                s_state.brightness_val = m.brightness_val;
-                s_state.speaking = m.speaking;
-                s_state.servo_power = m.servo_power;
+                if (expr_ok) {
+                    s_state.expr_base = m.expr_base;
+                    s_state.expr_intensity = m.expr_intensity;
+                    s_state.expr_modifier = m.expr_modifier;
+                }
+                s_state.gaze_x = clamp_gaze(m.gaze_x);
+                s_state.gaze_y = clamp_gaze(m.gaze_y);
+                s_state.brightness_mode = brightness_mode;
+                s_state.brightness_val = brightness_val;
+                if (s_state.speaking != speaking) {
+                    buno_lipsync_reset(&s_lipsync);
+                }
+                s_state.speaking = speaking;
+                if (m.servo_power < BUNO_SERVO_POWER_MODE_COUNT) {
+                    s_state.servo_power = m.servo_power;
+                }
                 portEXIT_CRITICAL(&s_state_mux);
-                buno_display_set_brightness(m.brightness_val);
+                buno_display_set_brightness(brightness_val);
             }
             break;
 
@@ -328,6 +393,19 @@ void buno_link_get_state(buno_body_state_t *out_state) {
     portENTER_CRITICAL(&s_state_mux);
     *out_state = s_state;
     portEXIT_CRITICAL(&s_state_mux);
+}
+
+uint8_t buno_link_get_mouth_level(uint32_t now_ms) {
+    buno_body_state_t st;
+    buno_lipsync_t ls;
+    portENTER_CRITICAL(&s_state_mux);
+    st = s_state;
+    ls = s_lipsync;
+    portEXIT_CRITICAL(&s_state_mux);
+    if (!st.speaking) {
+        return 0;
+    }
+    return buno_lipsync_current_level(&ls, now_ms);
 }
 
 void buno_link_get_stats(uint32_t *rx_frames, uint32_t *tx_frames, uint32_t *crc_errors) {

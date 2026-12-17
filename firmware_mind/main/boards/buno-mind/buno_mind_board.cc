@@ -1,12 +1,12 @@
 #include "wifi_board.h"
-#include "codecs/no_audio_codec.h"
-#include "display/display.h"
 #include "led/led.h"
 #include "application.h"
 #include "button.h"
 #include "config.h"
 #include "buno/board_guard.h"
+#include "buno/buno_audio_codec.h"
 #include "buno/link.h"
+#include "buno/link_display.h"
 #include "buno/protocol_gen.h"
 
 #include <driver/gpio.h>
@@ -80,10 +80,10 @@ public:
         ESP_LOGI(TAG, "buno-mind initialized (proto=%d.%d, MAC=%s)",
                  BUNO_PROTO_VERSION_MAJOR, BUNO_PROTO_VERSION_MINOR, mac_str);
 
-        display_ = new NoDisplay();
+        display_ = new buno::LinkDisplay();
         InitializeSafePins();
         InitializeButtons();
-        buno::Link::GetInstance().Start(0, 2, 0);
+        buno::Link::GetInstance().Start(0, 3, 0);
         buno::Link::GetInstance().RegisterMcpTools();
     }
 
@@ -93,7 +93,7 @@ public:
     }
 
     virtual AudioCodec* GetAudioCodec() override {
-        static NoAudioCodecDuplex audio_codec(
+        static buno::BunoAudioCodec audio_codec(
             AUDIO_INPUT_SAMPLE_RATE,
             AUDIO_OUTPUT_SAMPLE_RATE,
             AUDIO_I2S_GPIO_BCLK,

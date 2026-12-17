@@ -30,15 +30,20 @@ public:
     Link(const Link&) = delete;
     Link& operator=(const Link&) = delete;
 
-    void Start(uint8_t fw_major = 0, uint8_t fw_minor = 2, uint8_t fw_patch = 0);
+    void Start(uint8_t fw_major = 0, uint8_t fw_minor = 3, uint8_t fw_patch = 0);
     void RegisterMcpTools();
 
     bool IsConnected() const { return connected_; }
     bool EverConnected() const { return ever_connected_; }
     int32_t ClockOffsetMs() const { return clock_offset_ms_; }
+    bool IsSpeaking() const;
 
-    void SetExpression(uint8_t base, uint8_t intensity = 1, uint8_t modifier = 0, uint16_t hold_ms = 0);
+    void SetExpression(uint8_t base, uint8_t intensity = 2, uint8_t modifier = 0, uint16_t hold_ms = 0);
     void SetGaze(int8_t x, int8_t y, uint8_t speed = 50);
+    void SetBrightness(uint8_t auto_mode, uint8_t value);
+    void SetSpeaking(bool speaking);
+    // Called from the audio output task with a 0..100 normalized PCM level.
+    void OnAudioOutputLevel(uint8_t level);
     void PulseBodyReset();
     std::string GetStatusJson() const;
 
@@ -52,12 +57,18 @@ private:
     void SendHeartbeat();
     void SendPing();
     void SendStateSync();
+    void SendSpeakingState(uint8_t speaking);
+    void SendMouthLevel(uint8_t level, uint16_t ts_ms);
     void HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload);
     uint16_t ComputeDesiredStateHash() const;
 
     mutable std::mutex state_mutex_;
     std::mutex tx_mutex_;
     DesiredBodyState desired_{};
+
+    uint8_t audio_level_ = 0;
+    int64_t audio_level_ms_ = 0;
+    uint8_t last_sent_speaking_ = 0;
 
     uint8_t tx_wire_buf_[BUNO_FRAME_MAX_WIRE_SIZE]{};
     uint8_t tx_raw_buf_[BUNO_FRAME_MAX_RAW_SIZE]{};
@@ -66,7 +77,7 @@ private:
     uint8_t rx_payload_buf_[BUNO_PROTO_MAX_PAYLOAD]{};
 
     uint8_t fw_major_ = 0;
-    uint8_t fw_minor_ = 2;
+    uint8_t fw_minor_ = 3;
     uint8_t fw_patch_ = 0;
 
     uint16_t tx_seq_ = 1;

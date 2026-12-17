@@ -76,6 +76,42 @@ void Link::RegisterMcpTools() {
         });
 
     mcp.AddTool(
+        "self.buno.set_expression",
+        "Set Buno's procedural expression on ESP-B. base: 0=neutral,1=happy,2=joy,3=laughing,"
+        "4=love,5=mischievous,6=embarrassed,7=surprised,8=shocked,9=thinking,10=wink,"
+        "11=smug,12=proud,13=confused,14=listening,15=sad,16=crying,17=sleepy,18=angry,"
+        "19=alert,20=offline. intensity: 1=low,2=mid,3=high. modifier: 0=none,1=talking.",
+        PropertyList({
+            Property("base", kPropertyTypeInteger, 0, BUNO_EXPR_BASE_COUNT - 1),
+            Property("intensity", kPropertyTypeInteger, 2, 1, 3),
+            Property("modifier", kPropertyTypeInteger, 0, 0, BUNO_EXPR_MODIFIER_COUNT - 1),
+            Property("hold_ms", kPropertyTypeInteger, 0, 0, 60000),
+        }),
+        [this](const PropertyList& props) -> ToolResult {
+            int base = props["base"].value<int>();
+            int intensity = props["intensity"].value<int>();
+            int modifier = props["modifier"].value<int>();
+            int hold_ms = props["hold_ms"].value<int>();
+            SetExpression(static_cast<uint8_t>(base), static_cast<uint8_t>(intensity),
+                          static_cast<uint8_t>(modifier), static_cast<uint16_t>(hold_ms));
+            return true;
+        });
+
+    mcp.AddTool(
+        "self.buno.set_brightness",
+        "Set ESP-B display brightness (value 0-100). auto_mode=0 manual, 1 automatic if supported.",
+        PropertyList({
+            Property("value", kPropertyTypeInteger, 0, 100),
+            Property("auto_mode", kPropertyTypeInteger, 0, 0, 1),
+        }),
+        [this](const PropertyList& props) -> ToolResult {
+            int value = props["value"].value<int>();
+            int auto_mode = props["auto_mode"].value<int>();
+            SetBrightness(static_cast<uint8_t>(auto_mode), static_cast<uint8_t>(value));
+            return true;
+        });
+
+    mcp.AddTool(
         "self.buno.set_gaze",
         "Move Buno's eye gaze on ESP-B display (x and y from -10 to 10).",
         PropertyList({
@@ -148,6 +184,16 @@ void Link::SendPing() {
     SendFrame(BUNO_MSG_PING, 0, &msg, sizeof(msg));
 }
 
+void Link::SendSpeakingState(uint8_t speaking) {
+    buno_msg_speaking_state_t msg = {.speaking = speaking};
+    SendFrame(BUNO_MSG_SPEAKING_STATE, 0, &msg, sizeof(msg));
+}
+
+void Link::SendMouthLevel(uint8_t level, uint16_t ts_ms) {
+    buno_msg_mouth_level_t msg = {.level = level, .ts_ms = ts_ms};
+    SendFrame(BUNO_MSG_MOUTH_LEVEL, 0, &msg, sizeof(msg));
+}
+
 void Link::SendStateSync() {
     buno_msg_state_sync_t msg{};
     {
@@ -189,6 +235,51 @@ void Link::SetGaze(int8_t x, int8_t y, uint8_t speed) {
     }
     buno_msg_gaze_set_t msg = {.x = x, .y = y, .speed = speed};
     SendFrame(BUNO_MSG_GAZE_SET, 0, &msg, sizeof(msg));
+}
+
+void Link::SetBrightness(uint8_t auto_mode, uint8_t value) {
+    if (value > 100) {
+        value = 100;
+    }
+    auto_mode = auto_mode ? 1 : 0;
+    {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        desired_.brightness_mode = auto_mode;
+        desired_.brightness_val = value;
+    }
+    buno_msg_brightness_t msg = {.auto_mode = auto_mode, .value = value};
+    SendFrame(BUNO_MSG_BRIGHTNESS, 0, &msg, sizeof(msg));
+}
+
+bool Link::IsSpeaking() const {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    return desired_.speaking != 0;
+}
+
+void Link::SetSpeaking(bool speaking) {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    uint8_t want = speaking ? 1 : 0;
+    if (desired_.speaking == want) {
+        return;
+    }
+    desired_.speaking = want;
+    if (want) {
+        // Start with a closed mouth until fresh audio frames arrive.
+        audio_level_ = 0;
+        audio_level_ms_ = 0;
+    } else {
+        audio_level_ = 0;
+        audio_level_ms_ = 0;
+    }
+}
+
+void Link::OnAudioOutputLevel(uint8_t level) {
+    if (level > 100) {
+        level = 100;
+    }
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    audio_level_ = level;
+    audio_level_ms_ = static_cast<int64_t>(UptimeMs());
 }
 
 void Link::PulseBodyReset() {
@@ -320,15 +411,47 @@ void Link::RxTask() {
 void Link::TxTask() {
     SendHello();
     TickType_t last_wake = xTaskGetTickCount();
+    const uint32_t hb_ticks = BUNO_MOUTH_LEVEL_HZ / BUNO_HEARTBEAT_HZ;
+    const uint32_t ping_ticks = BUNO_MOUTH_LEVEL_HZ * 5u;
+    const uint32_t hello_ticks = BUNO_MOUTH_LEVEL_HZ * 10u;
     uint32_t ticks = 0;
 
     while (true) {
-        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1000 / BUNO_HEARTBEAT_HZ));
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1000 / BUNO_MOUTH_LEVEL_HZ));
         ticks++;
-        SendHeartbeat();
+        uint32_t now_ms = UptimeMs();
+
+        bool speaking = false;
+        uint8_t level = 0;
+        int64_t level_ms = 0;
+        {
+            std::lock_guard<std::mutex> lock(state_mutex_);
+            speaking = desired_.speaking != 0;
+            level = audio_level_;
+            level_ms = audio_level_ms_;
+        }
+
+        /* Edge-triggered speaking state transition. */
+        uint8_t speaking_u8 = speaking ? 1 : 0;
+        if (speaking_u8 != last_sent_speaking_) {
+            last_sent_speaking_ = speaking_u8;
+            SendSpeakingState(speaking_u8);
+        }
+
+        /* 30 Hz lip-sync stream while speaking; stale audio >100 ms closes mouth. */
+        if (speaking) {
+            bool fresh = level_ms > 0 &&
+                         (static_cast<int64_t>(now_ms) - level_ms) <= BUNO_MOUTH_STALE_MS;
+            SendMouthLevel(fresh ? level : 0, static_cast<uint16_t>(now_ms & 0xFFFFu));
+        }
+
+        /* 5 Hz heartbeat. */
+        if (ticks % hb_ticks == 0u) {
+            SendHeartbeat();
+        }
 
         /* Level-triggered desired state repeat at 1 Hz (Sync Rule 2). */
-        if (ticks % BUNO_HEARTBEAT_HZ == 0u) {
+        if (ticks % BUNO_MOUTH_LEVEL_HZ == 0u) {
             DesiredBodyState snap;
             {
                 std::lock_guard<std::mutex> lock(state_mutex_);
@@ -344,16 +467,16 @@ void Link::TxTask() {
         }
 
         /* Clock offset PING every 5 seconds. */
-        if (ticks % (BUNO_HEARTBEAT_HZ * 5u) == 0u) {
+        if (ticks % ping_ticks == 0u) {
             SendPing();
         }
 
-        if (!connected_ && (ticks % 10u == 0u)) {
+        if (!connected_ && (ticks % hello_ticks == 0u)) {
             SendHello();
         }
 
         if (ever_connected_) {
-            int64_t silent_ms = static_cast<int64_t>(UptimeMs()) - last_rx_ms_;
+            int64_t silent_ms = static_cast<int64_t>(now_ms) - last_rx_ms_;
             if (silent_ms > BUNO_MIND_WARN_TIMEOUT_MS) {
                 if (connected_ || !warn_logged_) {
                     connected_ = false;

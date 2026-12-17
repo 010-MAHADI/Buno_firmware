@@ -24,6 +24,9 @@ bool buno_link_is_connected(void);
 bool buno_link_ever_connected(void);
 bool buno_link_has_proto_mismatch(void);
 void buno_link_get_state(buno_body_state_t *out_state);
+/* Returns the current lip-sync mouth level (0..100), or 0 when not speaking
+ * or when the last MOUTH_LEVEL frame is older than 100 ms. */
+uint8_t buno_link_get_mouth_level(uint32_t now_ms);
 void buno_link_get_stats(uint32_t *rx_frames, uint32_t *tx_frames, uint32_t *crc_errors);
 void buno_link_pulse_a_reset(void);
 

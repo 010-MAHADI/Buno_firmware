@@ -24,6 +24,8 @@ extern "C" {
 #define BUNO_BODY_SAFE_TIMEOUT_MS 1500
 #define BUNO_MIND_WARN_TIMEOUT_MS 3000
 #define BUNO_RESET_SILENCE_MS    10000
+#define BUNO_MOUTH_LEVEL_HZ      30
+#define BUNO_MOUTH_STALE_MS      100
 #define BUNO_FRAME_MAX_RAW_SIZE  (6u + BUNO_PROTO_MAX_PAYLOAD + 2u)
 #define BUNO_FRAME_MAX_WIRE_SIZE (BUNO_FRAME_MAX_RAW_SIZE + (BUNO_FRAME_MAX_RAW_SIZE / 254u) + 3u)
 
@@ -76,12 +78,14 @@ typedef enum {
 typedef enum {
     BUNO_ROLE_MIND = 1,
     BUNO_ROLE_BODY = 2,
+    BUNO_ROLE_COUNT = 2,
 } buno_role_t;
 
 typedef enum {
     BUNO_SERVO_POWER_MODE_OFF = 0,
     BUNO_SERVO_POWER_MODE_RELAX = 1,
     BUNO_SERVO_POWER_MODE_ON = 2,
+    BUNO_SERVO_POWER_MODE_COUNT = 3,
 } buno_servo_power_mode_t;
 
 typedef enum {
@@ -89,12 +93,14 @@ typedef enum {
     BUNO_MOTION_STATE_WALKING = 1,
     BUNO_MOTION_STATE_BLOCKED = 2,
     BUNO_MOTION_STATE_DOCKED = 3,
+    BUNO_MOTION_STATE_COUNT = 4,
 } buno_motion_state_t;
 
 typedef enum {
     BUNO_TOUCH_KIND_TAP = 1,
     BUNO_TOUCH_KIND_LONG = 2,
     BUNO_TOUCH_KIND_STROKE = 3,
+    BUNO_TOUCH_KIND_COUNT = 3,
 } buno_touch_kind_t;
 
 typedef enum {
@@ -103,6 +109,7 @@ typedef enum {
     BUNO_MOTION_EVENT_UPSIDE_DOWN = 3,
     BUNO_MOTION_EVENT_FREE_FALL = 4,
     BUNO_MOTION_EVENT_SET_DOWN = 5,
+    BUNO_MOTION_EVENT_COUNT = 5,
 } buno_motion_event_t;
 
 typedef enum {
@@ -111,6 +118,7 @@ typedef enum {
     BUNO_POWER_WARN_LEVEL_CRITICAL_12 = 3,
     BUNO_POWER_WARN_LEVEL_SHUTDOWN_8 = 4,
     BUNO_POWER_WARN_LEVEL_SHUTTING_DOWN = 5,
+    BUNO_POWER_WARN_LEVEL_COUNT = 5,
 } buno_power_warn_level_t;
 
 typedef enum {
@@ -119,7 +127,39 @@ typedef enum {
     BUNO_MOVE_CMD_BACKWARD = 2,
     BUNO_MOVE_CMD_LEFT = 3,
     BUNO_MOVE_CMD_RIGHT = 4,
+    BUNO_MOVE_CMD_COUNT = 5,
 } buno_move_cmd_t;
+
+typedef enum {
+    BUNO_EXPR_BASE_NEUTRAL = 0,
+    BUNO_EXPR_BASE_HAPPY = 1,
+    BUNO_EXPR_BASE_JOY = 2,
+    BUNO_EXPR_BASE_LAUGHING = 3,
+    BUNO_EXPR_BASE_LOVE = 4,
+    BUNO_EXPR_BASE_MISCHIEVOUS = 5,
+    BUNO_EXPR_BASE_EMBARRASSED = 6,
+    BUNO_EXPR_BASE_SURPRISED = 7,
+    BUNO_EXPR_BASE_SHOCKED = 8,
+    BUNO_EXPR_BASE_THINKING = 9,
+    BUNO_EXPR_BASE_WINK = 10,
+    BUNO_EXPR_BASE_SMUG = 11,
+    BUNO_EXPR_BASE_PROUD = 12,
+    BUNO_EXPR_BASE_CONFUSED = 13,
+    BUNO_EXPR_BASE_LISTENING = 14,
+    BUNO_EXPR_BASE_SAD = 15,
+    BUNO_EXPR_BASE_CRYING = 16,
+    BUNO_EXPR_BASE_SLEEPY = 17,
+    BUNO_EXPR_BASE_ANGRY = 18,
+    BUNO_EXPR_BASE_ALERT = 19,
+    BUNO_EXPR_BASE_OFFLINE = 20,
+    BUNO_EXPR_BASE_COUNT = 21,
+} buno_expr_base_t;
+
+typedef enum {
+    BUNO_EXPR_MODIFIER_NONE = 0,
+    BUNO_EXPR_MODIFIER_TALKING = 1,
+    BUNO_EXPR_MODIFIER_COUNT = 2,
+} buno_expr_modifier_t;
 
 typedef struct __attribute__((packed)) {
     uint8_t type;

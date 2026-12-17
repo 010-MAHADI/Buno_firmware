@@ -3,6 +3,7 @@ idf_component_register(
         "app_main.c"
         "board_guard.c"
         "display.c"
+        "expression.c"
         "link.c"
     INCLUDE_DIRS
         "."
