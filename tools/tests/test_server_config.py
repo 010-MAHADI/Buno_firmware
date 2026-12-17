@@ -139,6 +139,7 @@ class ServerConfigTests(unittest.TestCase):
         )
         self.assertIn('model_name: "gemini-2.5-flash"', provider)
         self.assertIn("api_key: fake-gemini-key-for-test", provider)
+        self.assertNotIn("frequency_penalty:", provider)
 
     def test_missing_or_placeholder_key_rejected(self):
         template = TEMPLATE.read_text(encoding="utf-8")
