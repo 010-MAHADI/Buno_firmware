@@ -52,16 +52,24 @@ static uint32_t uptime_ms(void) {
     return (uint32_t)(esp_timer_get_time() / 1000LL);
 }
 
+static uint8_t s_tx_wire_buf[BUNO_FRAME_MAX_WIRE_SIZE];
+static uint8_t s_tx_raw_buf[BUNO_FRAME_MAX_RAW_SIZE];
+static uint8_t s_rx_frame_buf[BUNO_FRAME_MAX_WIRE_SIZE];
+static uint8_t s_rx_raw_buf[BUNO_FRAME_MAX_WIRE_SIZE];
+static uint8_t s_rx_payload_buf[BUNO_PROTO_MAX_PAYLOAD];
+
 static void send_frame(uint8_t type, uint8_t flags, const void *payload, uint16_t len) {
-    uint8_t wire[BUNO_FRAME_MAX_WIRE_SIZE];
     if (s_tx_mutex == NULL) {
         return;
     }
     xSemaphoreTake(s_tx_mutex, portMAX_DELAY);
     uint16_t seq = s_tx_seq++;
-    size_t wire_len = buno_frame_encode(type, flags, seq, payload, len, wire, sizeof(wire));
+    size_t wire_len = buno_frame_encode_with_scratch(
+        type, flags, seq, payload, len,
+        s_tx_wire_buf, sizeof(s_tx_wire_buf),
+        s_tx_raw_buf, sizeof(s_tx_raw_buf));
     if (wire_len > 0) {
-        uart_write_bytes(LINK_UART, wire, wire_len);
+        uart_write_bytes(LINK_UART, s_tx_wire_buf, wire_len);
         s_tx_frames++;
     }
     xSemaphoreGive(s_tx_mutex);
@@ -218,7 +226,6 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
 static void link_rx_task(void *arg) {
     (void)arg;
     uint8_t rx_chunk[128];
-    uint8_t frame_buf[BUNO_FRAME_MAX_WIRE_SIZE];
     size_t frame_pos = 0;
 
     while (true) {
@@ -228,16 +235,18 @@ static void link_rx_task(void *arg) {
             if (b == BUNO_FRAME_DELIMITER) {
                 if (frame_pos > 0) {
                     buno_frame_hdr_t hdr;
-                    uint8_t payload[BUNO_PROTO_MAX_PAYLOAD];
-                    if (buno_frame_decode(frame_buf, frame_pos, &hdr, payload, sizeof(payload))) {
-                        handle_frame(&hdr, payload);
+                    if (buno_frame_decode_with_scratch(
+                            s_rx_frame_buf, frame_pos, &hdr,
+                            s_rx_payload_buf, sizeof(s_rx_payload_buf),
+                            s_rx_raw_buf, sizeof(s_rx_raw_buf))) {
+                        handle_frame(&hdr, s_rx_payload_buf);
                     } else {
                         s_crc_errors++;
                     }
                     frame_pos = 0;
                 }
-            } else if (frame_pos < sizeof(frame_buf)) {
-                frame_buf[frame_pos++] = b;
+            } else if (frame_pos < sizeof(s_rx_frame_buf)) {
+                s_rx_frame_buf[frame_pos++] = b;
             } else {
                 frame_pos = 0;
                 s_crc_errors++;

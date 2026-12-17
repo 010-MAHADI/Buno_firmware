@@ -59,6 +59,12 @@ private:
     std::mutex tx_mutex_;
     DesiredBodyState desired_{};
 
+    uint8_t tx_wire_buf_[BUNO_FRAME_MAX_WIRE_SIZE]{};
+    uint8_t tx_raw_buf_[BUNO_FRAME_MAX_RAW_SIZE]{};
+    uint8_t rx_frame_buf_[BUNO_FRAME_MAX_WIRE_SIZE]{};
+    uint8_t rx_raw_buf_[BUNO_FRAME_MAX_WIRE_SIZE]{};
+    uint8_t rx_payload_buf_[BUNO_PROTO_MAX_PAYLOAD]{};
+
     uint8_t fw_major_ = 0;
     uint8_t fw_minor_ = 2;
     uint8_t fw_patch_ = 0;

@@ -91,12 +91,14 @@ void Link::RegisterMcpTools() {
 }
 
 void Link::SendFrame(uint8_t type, uint8_t flags, const void* payload, uint16_t len) {
-    uint8_t wire[BUNO_FRAME_MAX_WIRE_SIZE];
     std::lock_guard<std::mutex> lock(tx_mutex_);
     uint16_t seq = tx_seq_++;
-    size_t wire_len = buno_frame_encode(type, flags, seq, payload, len, wire, sizeof(wire));
+    size_t wire_len = buno_frame_encode_with_scratch(
+        type, flags, seq, payload, len,
+        tx_wire_buf_, sizeof(tx_wire_buf_),
+        tx_raw_buf_, sizeof(tx_raw_buf_));
     if (wire_len > 0) {
-        uart_write_bytes(BUNO_LINK_UART, wire, wire_len);
+        uart_write_bytes(BUNO_LINK_UART, tx_wire_buf_, wire_len);
         tx_frames_++;
     }
 }
@@ -286,7 +288,6 @@ void Link::HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload) {
 
 void Link::RxTask() {
     uint8_t rx_chunk[128];
-    uint8_t frame_buf[BUNO_FRAME_MAX_WIRE_SIZE];
     size_t frame_pos = 0;
 
     while (true) {
@@ -296,16 +297,18 @@ void Link::RxTask() {
             if (b == BUNO_FRAME_DELIMITER) {
                 if (frame_pos > 0) {
                     buno_frame_hdr_t hdr{};
-                    uint8_t payload[BUNO_PROTO_MAX_PAYLOAD];
-                    if (buno_frame_decode(frame_buf, frame_pos, &hdr, payload, sizeof(payload))) {
-                        HandleFrame(hdr, payload);
+                    if (buno_frame_decode_with_scratch(
+                            rx_frame_buf_, frame_pos, &hdr,
+                            rx_payload_buf_, sizeof(rx_payload_buf_),
+                            rx_raw_buf_, sizeof(rx_raw_buf_))) {
+                        HandleFrame(hdr, rx_payload_buf_);
                     } else {
                         crc_errors_++;
                     }
                     frame_pos = 0;
                 }
-            } else if (frame_pos < sizeof(frame_buf)) {
-                frame_buf[frame_pos++] = b;
+            } else if (frame_pos < sizeof(rx_frame_buf_)) {
+                rx_frame_buf_[frame_pos++] = b;
             } else {
                 frame_pos = 0;
                 crc_errors_++;
