@@ -10,7 +10,7 @@ All notable changes to the Buno project are documented in this file.
 - Added a focused host test validating the board's configured OTA endpoint.
 
 ### Verification
-- Local ESP-IDF build and physical flash have not yet been run; this PC has no `idf.py` on PATH. CI build will provide the flashable `buno-mind-firmware` artifact.
+- GitHub Actions run `50137839426` passed host tests and ESP-A/ESP-B firmware builds; it produced the flashable `buno-mind-firmware` artifact (`merged-binary.bin`). Local ESP-IDF build and physical flash were not run because `idf.py` is unavailable on this PC.
 
 ## [Unreleased] — Fix Windows Source-Server Prerequisites (2026-12-18)
 
