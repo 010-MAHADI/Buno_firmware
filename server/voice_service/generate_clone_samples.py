@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import argparse
 from pathlib import Path
 
 import soundfile as sf
@@ -26,20 +25,8 @@ SAMPLE_LINES = (
 )
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--engine",
-        choices=("openvoice", "edgetts"),
-        help="override BUNO_VOICE_ENGINE for this sample run",
-    )
-    args = parser.parse_args(argv)
-
+def main() -> int:
     env = resolve_env(DEFAULT_ENV)
-    voice_engine_name = args.engine or env["BUNO_VOICE_ENGINE"]
-    if env["BUNO_VOICE"] not in ("main", "secondary"):
-        parser.error("BUNO_VOICE must be main or secondary")
-
     engine = load_engine_from_env(env=env)
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
     rows: list[tuple[str, str, str, int, float]] = []
@@ -49,7 +36,6 @@ def main(argv: list[str] | None = None) -> int:
             result = engine.synthesize(
                 text,
                 voice=role,
-                apply_openvoice=(voice_engine_name == "openvoice"),
                 rate=env["BUNO_VOICE_RATE"],
                 volume=env["BUNO_VOICE_VOLUME"],
                 pitch=env["BUNO_VOICE_PITCH"],
@@ -73,8 +59,10 @@ def main(argv: list[str] | None = None) -> int:
     lines = [
         "# Voice Clone Test Samples",
         "",
-        f"Engine: `{voice_engine_name}`. Main and secondary tone colors are extracted from their English reference MP3s.",
-        "Base TTS: Bangla `bn-BD-PradeepNeural`; English `en-US-BrianNeural`.",
+        "OpenVoice converts each language with its own approved main/secondary reference.",
+        "Main English: `Buno_EMO_English_v1.mp3`; main Bangla: `Buno Bangla main voice.mp3`.",
+        "Secondary English: `Buno_voice_2_English.mp3`; secondary Bangla: `Buno Bangla secondary.mp3`.",
+        "EdgeTTS (`en-US-BrianNeural`/`bn-BD-PradeepNeural`) is only a pronunciation-aware base; every output is converted to the matching Buno reference.",
         "Speech rate and pitch are configured independently; the default rate adjustment is `0%`.",
         "",
         "| Voice | Test line | File | Size | Duration |",
@@ -88,8 +76,8 @@ def main(argv: list[str] | None = None) -> int:
     lines.extend(
         [
             "",
-            "The Bangla samples are the required cross-language tone-color check. "
-            "OpenVoice converts tone color only; the base TTS still determines Bangla pronunciation, accent, and emotion. "
+            "English and Bangla use their own matching approved reference recordings for each voice role. "
+            "OpenVoice converts tone color only; the EdgeTTS base determines pronunciation, accent, and emotion. "
             "No voice is selected or locked by generating these samples; Mahadi's listening decision is pending.",
             "",
         ]

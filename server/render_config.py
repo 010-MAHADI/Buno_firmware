@@ -32,16 +32,14 @@ DEFAULTS = {
     "OPENAI_MODEL": "gpt-4o-mini",
     "ASR_MODEL": "whisper-1",
     "GROQ_API_KEY": "",
-    "EDGE_VOICE": "bn-BD-PradeepNeural",
-    "EDGE_RATE": "0",
-    "EDGE_PITCH": "10",
-    "EDGE_VOLUME": "50",
     "BUNO_VOICE": "main",
     "BUNO_VOICE_ENGINE": "openvoice",
     "BUNO_VOICE_SERVICE_URL": "http://host.docker.internal:8765/tts",
     "BUNO_VOICE_TOKEN": "",
-    "BUNO_VOICE_REFERENCE_MAIN": "docs/voice_samples/reference/Buno_EMO_English_v1.mp3",
-    "BUNO_VOICE_REFERENCE_SECONDARY": "docs/voice_samples/reference/Buno_voice_2_English.mp3",
+    "BUNO_VOICE_REFERENCE_MAIN_EN": "docs/voice_samples/reference/Buno_EMO_English_v1.mp3",
+    "BUNO_VOICE_REFERENCE_MAIN_BN": "docs/voice_samples/reference/Buno Bangla main voice.mp3",
+    "BUNO_VOICE_REFERENCE_SECONDARY_EN": "docs/voice_samples/reference/Buno_voice_2_English.mp3",
+    "BUNO_VOICE_REFERENCE_SECONDARY_BN": "docs/voice_samples/reference/Buno Bangla secondary.mp3",
     "BUNO_OPENVOICE_DIR": r"F:\Buno-Tools\OpenVoice",
     "BUNO_VOICE_BASE_BN": "bn-BD-PradeepNeural",
     "BUNO_VOICE_BASE_EN": "en-US-BrianNeural",
@@ -59,7 +57,13 @@ DEFAULTS = {
 REQUIRED = ("GEMINI_API_KEY", "OPENAI_API_KEY")
 ALLOWED_LLM = ("GeminiLLM", "OpenAILLM")
 ALLOWED_VOICES = ("main", "secondary")
-ALLOWED_VOICE_ENGINES = ("openvoice", "edgetts")
+ALLOWED_VOICE_ENGINES = ("openvoice",)
+VOICE_REFERENCE_FILES = {
+    "BUNO_VOICE_REFERENCE_MAIN_EN": "Buno_EMO_English_v1.mp3",
+    "BUNO_VOICE_REFERENCE_MAIN_BN": "Buno Bangla main voice.mp3",
+    "BUNO_VOICE_REFERENCE_SECONDARY_EN": "Buno_voice_2_English.mp3",
+    "BUNO_VOICE_REFERENCE_SECONDARY_BN": "Buno Bangla secondary.mp3",
+}
 
 
 def _voice_reference_path(value: str) -> pathlib.Path:
@@ -94,14 +98,18 @@ def validate_voice_settings(env: dict[str, str]) -> None:
             "BUNO_VOICE_TOKEN must be a locally generated secret of at least 24 characters"
         )
 
-    for role, name in (
-        ("main", "BUNO_VOICE_REFERENCE_MAIN"),
-        ("secondary", "BUNO_VOICE_REFERENCE_SECONDARY"),
-    ):
+    for name, filename in VOICE_REFERENCE_FILES.items():
         raw_path = env.get(name, "").strip()
         if not raw_path:
-            raise ValueError(f"{name} must point to the {role} reference MP3")
+            raise ValueError(f"{name} must point to {filename}")
         path = _voice_reference_path(raw_path)
+        expected = (
+            SERVER_DIR.parent / "docs" / "voice_samples" / "reference" / filename
+        ).resolve()
+        if path != expected:
+            raise ValueError(
+                f"{name} is locked to the approved reference file {expected}"
+            )
         if not path.is_file():
             raise ValueError(f"{name} does not exist: {path}")
 

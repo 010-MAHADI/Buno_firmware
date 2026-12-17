@@ -2,10 +2,18 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Lock Voice Generation to Four Approved References (2026-12-17)
+
+### Changed
+- Paired separate English and Bangla references for main and secondary voices; `BUNO_VOICE=main|secondary` now selects the language-matched pair. Added and preserved the two Bangla source MP3s under `docs/voice_samples/reference/`.
+- Made OpenVoice conversion mandatory for every response. Renderer and HTTP adapter reject an EdgeTTS-only output path; EdgeTTS remains only an intermediate base. All four reference paths are locked to their approved filenames.
+- Regenerated all six clone-test MP3s with the matching role-and-language reference, updated sample documentation, and retained Mahadi's final listening decision as pending.
+- Updated `docs/STATUS.md` and this changelog; no existing reference was modified or removed. Historical non-reference candidate deletions in the worktree were left unstaged and untouched.
+
 ## [Unreleased] — Reference Voice Backend (2026-12-17)
 
 ### Added & Changed
-- Added an authenticated local HTTP voice adapter for upstream `CustomTTS`, using OpenVoice V2 tone-color conversion with Bangla `bn-BD-PradeepNeural` and English `en-US-BrianNeural`; `BUNO_VOICE=main|secondary` selects the reference and `BUNO_VOICE_ENGINE=edgetts` selects the no-conversion fallback.
+- Added an authenticated local HTTP voice adapter for upstream `CustomTTS`, using OpenVoice V2 tone-color conversion over Bangla `bn-BD-PradeepNeural` and English `en-US-BrianNeural` base TTS. The initial no-conversion `edgetts` option from this implementation was superseded by the four-reference-only mandatory conversion policy in the update above.
 - Extended `server/.env.example`, `server/config/.config.yaml.example`, and `server/render_config.py` with voice selection, reference paths, service credentials, and validation for values and required reference files. No API key or real service token was added.
 - Added six OpenVoice listening samples (the three required lines for both references) under `docs/voice_samples/clone_test/`. No voice is locked; Mahadi's listening decision remains pending. GPT-SoVITS comparison is deferred unless OpenVoice Bangla is judged poor.
 - Documented the M10 Wi-Fi-offline behavior and main-voice recording list in `docs/STATUS.md`; the wake word, expressions, touch, and reflex remain local, while fresh TTS and cloud conversation require connectivity.

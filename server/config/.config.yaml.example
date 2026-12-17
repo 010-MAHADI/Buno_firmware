@@ -106,14 +106,6 @@ TTS:
       text: "{prompt_text}"
       voice: "${BUNO_VOICE}"
       engine: "${BUNO_VOICE_ENGINE}"
-  EdgeTTS:
-    type: edge
-    # EdgeTTS pitch is in Hz and independent of rate; raising pitch does not speed up speech.
-    voice: ${EDGE_VOICE}
-    rate: ${EDGE_RATE}
-    pitch: ${EDGE_PITCH}
-    volume: ${EDGE_VOLUME}
-    output_dir: tmp/
 
 # M2/M5 note: wakeup word list and plugin API keys use upstream defaults in
 # main/xiaozhi-server/config.yaml; override them here only if needed.

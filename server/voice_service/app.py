@@ -16,7 +16,7 @@ LOGGER = logging.getLogger("buno.voice.http")
 MAX_TEXT_CHARS = 8192
 MAX_REQUEST_BYTES = MAX_TEXT_CHARS * 4 + 4096
 VOICE_ROLES = ("main", "secondary")
-VOICE_ENGINES = ("openvoice", "edgetts")
+VOICE_ENGINES = ("openvoice",)
 
 
 def parse_tts_request(
@@ -86,7 +86,7 @@ def create_handler(engine: BunoVoiceEngine, env: dict[str, str]):
                     raise ValueError("invalid request body size")
                 raw = self.rfile.read(content_length)
                 payload = json.loads(raw.decode("utf-8"))
-                text, voice, selected_engine_name = parse_tts_request(
+                text, voice, _ = parse_tts_request(
                     payload, selected_voice, selected_engine
                 )
             except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
@@ -97,7 +97,6 @@ def create_handler(engine: BunoVoiceEngine, env: dict[str, str]):
                 result = engine.synthesize(
                     text,
                     voice=voice,
-                    apply_openvoice=(selected_engine_name == "openvoice"),
                     rate=env["BUNO_VOICE_RATE"],
                     volume=env["BUNO_VOICE_VOLUME"],
                     pitch=env["BUNO_VOICE_PITCH"],
@@ -128,8 +127,7 @@ def serve(
     config = resolve_env(DEFAULT_ENV) if env is None else env
     validate_voice_settings(config)
     voice_engine = engine or load_engine_from_env(env=config)
-    if config["BUNO_VOICE_ENGINE"] == "openvoice":
-        voice_engine.load()
+    voice_engine.load()
     host = config["BUNO_VOICE_HOST"]
     port = int(config["BUNO_VOICE_PORT"])
     server = ThreadingHTTPServer((host, port), create_handler(voice_engine, config))

@@ -6,8 +6,8 @@ It wraps the open-source [`xinnan-tech/xiaozhi-esp32-server`](https://github.com
 - **Main Profile (Buno default):** Your own server
   - **LLM:** Gemini (`GeminiLLM`, default) or GPT (`OpenAILLM`, switch via `BUNO_LLM=OpenAILLM`).
   - **ASR (Bangla + English):** OpenAI Whisper (`OpenaiASR` + `whisper-1`), optional Groq Whisper (`GroqASR` + `whisper-large-v3-turbo`). **Never use SenseVoice/FunASR for Bangla.**
-  - **TTS:** Buno's authenticated custom provider calls the local voice service. Base voices are Bangla `bn-BD-PradeepNeural` and English `en-US-BrianNeural`; OpenVoice applies the selected reference's tone color to both languages. `BUNO_VOICE_ENGINE=edgetts` keeps the same language-aware base voices without conversion. Pitch and rate remain separate; default rate is `0%`.
-  - **Voice selection:** `BUNO_VOICE=main|secondary`; neither voice is final until Mahadi listens to the clone-test samples.
+  - **TTS:** Buno's authenticated custom provider calls the local voice service. OpenVoice always converts the language-aware EdgeTTS base (`bn-BD-PradeepNeural` / `en-US-BrianNeural`) with the matching Bangla or English reference. EdgeTTS is never returned unconverted.
+  - **Voice selection:** `BUNO_VOICE=main|secondary` selects the matching English + Bangla reference pair. Final approval awaits Mahadi's listening decision.
   - **VAD:** SileroVAD; **Memory:** `nomem`; **Intent:** `function_call`.
 - **Backup Profile:** Official `xiaozhi.me` server (English-only fallback if your own server is offline).
 
@@ -17,7 +17,7 @@ Upstream `xiaozhi-esp32-server` does **not** expand `$VAR`/`${VAR}` inside YAML;
 
 1. `server/.env` (gitignored, copy from `server/.env.example`) holds real keys and tunables. Set `BUNO_VOICE_TOKEN` to a random secret of at least 24 characters (for example, generate one with `python -c "import secrets; print(secrets.token_urlsafe(32))"`).
 2. `python server/render_config.py` substitutes `${VARS}` from `server/.env` into `server/config/.config.yaml.example` and writes the gitignored `server/data/.config.yaml`, which is mounted at `/opt/xiaozhi-esp32-server/data/.config.yaml` in the container.
-3. The server's `BunoVoice` TTS provider posts text to the local authenticated service at `BUNO_VOICE_SERVICE_URL`. Start that service before the Docker server; it uses `BUNO_VOICE_ENGINE` and `BUNO_VOICE` from the same `.env`.
+3. The server's `BunoVoice` TTS provider posts text to the local authenticated service at `BUNO_VOICE_SERVICE_URL`. Start that service before the Docker server; OpenVoice conversion is mandatory.
 
 The renderer:
 - refuses to run if `GEMINI_API_KEY` / `OPENAI_API_KEY` are missing or still `your_...` placeholders;
@@ -46,7 +46,7 @@ OpenVoice is installed on this PC at `F:\Buno-Tools\OpenVoice`, including its V2
 & 'F:\Buno-Tools\OpenVoice\.venv\Scripts\python.exe' -m server.voice_service.app
 ```
 
-The service loads both reference tone colors before listening on `BUNO_VOICE_HOST:BUNO_VOICE_PORT` (default `0.0.0.0:8765`) and requires the configured bearer token. Keep the port limited to the trusted LAN/host firewall; never expose it publicly. `/healthz` reports process/model readiness without returning reference audio.
+The service loads all four approved reference tone colors before listening on `BUNO_VOICE_HOST:BUNO_VOICE_PORT` (default `0.0.0.0:8765`) and requires the configured bearer token. Keep the port limited to the trusted LAN/host firewall; never expose it publicly. `/healthz` reports process/model readiness without returning reference audio.
 
 ### 3. Start the server (Docker — recommended)
 
@@ -98,12 +98,13 @@ In `server/data/.config.yaml` (or the template) set `selected_module.ASR: GroqAS
 
 ## Voice selection and tuning
 
-- `BUNO_VOICE=main` uses `Buno_EMO_English_v1.mp3`; `secondary` uses `Buno_voice_2_English.mp3`. Both references are English, so the Bangla samples are required to judge cross-language tone conversion.
-- `BUNO_VOICE_ENGINE=openvoice` applies the matching OpenVoice tone color to Bangla and English base TTS. `edgetts` is the fallback without conversion; it still selects the male base voice by language.
-- `BUNO_VOICE_BASE_BN=bn-BD-PradeepNeural` and `BUNO_VOICE_BASE_EN=en-US-BrianNeural` select the language-aware voices. Do not select a female English voice.
+- `BUNO_VOICE=main` pairs `Buno_EMO_English_v1.mp3` with `Buno Bangla main voice.mp3`; `secondary` pairs `Buno_voice_2_English.mp3` with `Buno Bangla secondary.mp3`.
+- `BUNO_VOICE_ENGINE` is locked to `openvoice`. `edgetts` is only an internal pronunciation-aware base and can never be selected as an unconverted output.
+- Only those four files may be used for reference conversion. `render_config.py` rejects alternate paths; do not modify, delete, or add reference files without Mahadi's permission.
+- `BUNO_VOICE_BASE_BN=bn-BD-PradeepNeural` and `BUNO_VOICE_BASE_EN=en-US-BrianNeural` are fixed intermediate bases, not the final voice.
 - `BUNO_VOICE_PITCH` (`-10..20 Hz`) and `BUNO_VOICE_RATE` (`-20..20%`) are independent EdgeTTS controls; keep rate at `0` while changing pitch. Raising pitch does not change the rate, and the bounded pitch avoids extreme high-pitch/female-sounding settings.
 - Reference paths are validated by `render_config.py`. Relative paths are resolved from the repository root.
-- After changing `BUNO_VOICE` or `BUNO_VOICE_ENGINE`, re-render the config and restart both the voice-service process and Docker server.
+- After changing `BUNO_VOICE`, re-render the config and restart both the voice-service process and Docker server.
 
 Generate the six comparison clips (three requested lines for each reference voice):
 
@@ -111,7 +112,7 @@ Generate the six comparison clips (three requested lines for each reference voic
 & 'F:\Buno-Tools\OpenVoice\.venv\Scripts\python.exe' -m server.voice_service.generate_clone_samples
 ```
 
-Samples and a factual generation report are written to `docs/voice_samples/clone_test/`. Generation does not lock a voice; Mahadi decides after listening. OpenVoice changes tone color only, not the base TTS's Bangla pronunciation, accent, or emotion.
+Samples and a factual generation report are written to `docs/voice_samples/clone_test/`. Generation does not lock a voice; Mahadi decides after listening. Each language uses its own role-matched reference. OpenVoice changes tone color only, not the base TTS's pronunciation, accent, or emotion.
 
 ## Offline voice fallback
 
@@ -120,7 +121,7 @@ With no Wi-Fi, local wake-word detection, expressions, touch/reflex behavior, an
 ## Current local status (2026-12-17)
 
 - `server/render_config.py` and the config template are built and covered by host tests (`tools/tests/test_server_config.py`).
-- The F-drive OpenVoice V2 runtime and both reference tone-color extractions are used by the local voice adapter; sample generation is documented above. This does not constitute a subjective voice-quality approval or a passed G3 test.
+- The F-drive OpenVoice V2 runtime extracts all four approved language/role tone colors for the local voice adapter; sample generation is documented above. This does not constitute a subjective voice-quality approval or a passed G3 test.
 - **Live local server E2E (Bangla + English mic/speaker) has NOT been run in this voice setup:** Docker/WSL2 and user-supplied API credentials must be available before testing; the local upstream source environment also lacks native `libopus`. Do not copy, display, or commit an existing `server/.env`. No latency or accuracy numbers are claimed.
 - Report any startup errors from `docker compose logs -f` or `python app.py` so we can fix them.
 

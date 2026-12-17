@@ -52,10 +52,10 @@ class ServerConfigTests(unittest.TestCase):
             "BUNO_VOICE",
             "BUNO_VOICE_ENGINE",
             "BUNO_VOICE_TOKEN",
-            "BUNO_VOICE_REFERENCE_MAIN",
-            "BUNO_VOICE_REFERENCE_SECONDARY",
-            "EDGE_VOICE",
-            "EDGE_PITCH",
+            "BUNO_VOICE_REFERENCE_MAIN_EN",
+            "BUNO_VOICE_REFERENCE_MAIN_BN",
+            "BUNO_VOICE_REFERENCE_SECONDARY_EN",
+            "BUNO_VOICE_REFERENCE_SECONDARY_BN",
         ):
             self.assertIn(key, values)
         # Placeholder values must be rejected until the user fills in real keys.
@@ -103,7 +103,9 @@ class ServerConfigTests(unittest.TestCase):
         self.assertIn("api_key: fake-gemini-key-for-test", rendered)
         self.assertIn("api_key: fake-openai-key-for-test", rendered)
         self.assertIn("ws://192.168.1.50:8000/xiaozhi/v1/", rendered)
-        self.assertIn("voice: bn-BD-PradeepNeural", rendered)
+        env_example = self.mod.parse_env_file(ENV_EXAMPLE)
+        self.assertEqual(env_example["BUNO_VOICE_BASE_BN"], "bn-BD-PradeepNeural")
+        self.assertEqual(env_example["BUNO_VOICE_BASE_EN"], "en-US-BrianNeural")
         # SenseVoice/FunASR must never be selected or configured for Bangla ASR.
         self.assertNotIn("ASR: FunASR", rendered)
         self.assertNotIn("FunASR:", rendered)
@@ -160,19 +162,40 @@ class ServerConfigTests(unittest.TestCase):
             self.mod.render_template("engine: ${BUNO_VOICE_ENGINE}\n", env)
 
         env["BUNO_VOICE_ENGINE"] = "openvoice"
-        env["BUNO_VOICE_REFERENCE_MAIN"] = "docs/voice_samples/reference/missing.mp3"
-        with self.assertRaisesRegex(ValueError, "BUNO_VOICE_REFERENCE_MAIN does not exist"):
-            self.mod.render_template("voice: ${BUNO_VOICE}\n", env)
+        alternate_paths = {
+            "BUNO_VOICE_REFERENCE_MAIN_EN": "docs/voice_samples/reference/alternate.mp3",
+            "BUNO_VOICE_REFERENCE_MAIN_BN": "docs/voice_samples/reference/Buno_EMO_English_v1.mp3",
+            "BUNO_VOICE_REFERENCE_SECONDARY_EN": "docs/voice_samples/reference/alternate.mp3",
+            "BUNO_VOICE_REFERENCE_SECONDARY_BN": "docs/voice_samples/reference/Buno Bangla main voice.mp3",
+        }
+        for name, value in alternate_paths.items():
+            with self.subTest(reference=name):
+                overridden = dict(env)
+                overridden[name] = value
+                with self.assertRaisesRegex(ValueError, f"{name} is locked"):
+                    self.mod.render_template("voice: ${BUNO_VOICE}\n", overridden)
 
-    def test_secondary_voice_and_edgetts_fallback_render(self):
+    def test_secondary_voice_uses_approved_reference_pair(self):
         env = valid_env()
         env["BUNO_VOICE"] = "secondary"
-        env["BUNO_VOICE_ENGINE"] = "edgetts"
         rendered = self.mod.render_template(
             TEMPLATE.read_text(encoding="utf-8"), env
         )
         self.assertIn('voice: "secondary"', rendered)
-        self.assertIn('engine: "edgetts"', rendered)
+        self.assertEqual(
+            env["BUNO_VOICE_REFERENCE_SECONDARY_BN"],
+            "docs/voice_samples/reference/Buno Bangla secondary.mp3",
+        )
+        self.assertEqual(
+            env["BUNO_VOICE_REFERENCE_SECONDARY_EN"],
+            "docs/voice_samples/reference/Buno_voice_2_English.mp3",
+        )
+
+    def test_edgetts_cannot_be_selected_as_unconverted_voice(self):
+        env = valid_env()
+        env["BUNO_VOICE_ENGINE"] = "edgetts"
+        with self.assertRaisesRegex(ValueError, "BUNO_VOICE_ENGINE must be one of openvoice"):
+            self.mod.render_template("engine: ${BUNO_VOICE_ENGINE}\n", env)
 
     def test_voice_pitch_and_rate_are_bounded(self):
         env = valid_env()
@@ -209,7 +232,6 @@ class ServerConfigTests(unittest.TestCase):
             "  OpenAILLM:\n    type: openai",
             "  GeminiVLLM:\n",
             "  BunoVoice:\n    type: custom",
-            "  EdgeTTS:\n    type: edge",
         ):
             self.assertIn(line, text)
 
@@ -245,7 +267,10 @@ class ServerConfigTests(unittest.TestCase):
             self.assertEqual(
                 parsed["LLM"]["GeminiLLM"]["api_key"], "fake-gemini-key-for-test"
             )
-            self.assertIsInstance(parsed["TTS"]["EdgeTTS"]["pitch"], int)
+            self.assertEqual(parsed["selected_module"]["TTS"], "BunoVoice")
+            self.assertEqual(parsed["TTS"]["BunoVoice"]["type"], "custom")
+            self.assertEqual(parsed["TTS"]["BunoVoice"]["params"]["voice"], "main")
+            self.assertNotIn("EdgeTTS", parsed["TTS"])
 
 
 if __name__ == "__main__":

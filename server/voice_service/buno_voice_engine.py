@@ -20,7 +20,6 @@ not depend on that stub.
 from __future__ import annotations
 
 import asyncio
-import io
 import logging
 import os
 import re
@@ -39,16 +38,36 @@ DEFAULT_OPENVOICE_DIR = Path(
     os.environ.get("BUNO_OPENVOICE_DIR") or r"F:\Buno-Tools\OpenVoice"
 )
 DEFAULT_REFERENCES = {
-    "main": REPO_ROOT
-    / "docs"
-    / "voice_samples"
-    / "reference"
-    / "Buno_EMO_English_v1.mp3",
-    "secondary": REPO_ROOT
-    / "docs"
-    / "voice_samples"
-    / "reference"
-    / "Buno_voice_2_English.mp3",
+    "main": {
+        "en": REPO_ROOT
+        / "docs"
+        / "voice_samples"
+        / "reference"
+        / "Buno_EMO_English_v1.mp3",
+        "bn": REPO_ROOT
+        / "docs"
+        / "voice_samples"
+        / "reference"
+        / "Buno Bangla main voice.mp3",
+    },
+    "secondary": {
+        "en": REPO_ROOT
+        / "docs"
+        / "voice_samples"
+        / "reference"
+        / "Buno_voice_2_English.mp3",
+        "bn": REPO_ROOT
+        / "docs"
+        / "voice_samples"
+        / "reference"
+        / "Buno Bangla secondary.mp3",
+    },
+}
+REFERENCE_ENV_KEYS = {
+    ("main", "en"): "BUNO_VOICE_REFERENCE_MAIN_EN",
+    ("main", "bn"): "BUNO_VOICE_REFERENCE_MAIN_BN",
+    ("secondary", "en"): "BUNO_VOICE_REFERENCE_SECONDARY_EN",
+    ("secondary", "bn"): "BUNO_VOICE_REFERENCE_SECONDARY_BN",
 }
 DEFAULT_BASE_VOICES = {
     "bn": "bn-BD-PradeepNeural",
@@ -231,8 +250,10 @@ class SynthResult:
 class VoiceEngineConfig:
     openvoice_dir: Path = DEFAULT_OPENVOICE_DIR
     checkpoints_dir: Path | None = None
-    references: dict[str, Path] = field(
-        default_factory=lambda: dict(DEFAULT_REFERENCES)
+    references: dict[str, dict[str, Path]] = field(
+        default_factory=lambda: {
+            role: dict(languages) for role, languages in DEFAULT_REFERENCES.items()
+        }
     )
     base_voices: dict[str, str] = field(
         default_factory=lambda: dict(DEFAULT_BASE_VOICES)
@@ -250,16 +271,28 @@ class BunoVoiceEngine:
         self.config = config or VoiceEngineConfig()
         self._lock = threading.Lock()
         self._converter: ToneColorConverter | None = None
-        self._target_ses: dict[str, Any] = {}
+        self._target_ses: dict[str, dict[str, Any]] = {}
         self._device = "cpu"
 
     @property
     def loaded(self) -> bool:
         return self._converter is not None and len(self._target_ses) == len(VOICE_ROLES)
 
+    def _validate_reference_paths(self) -> None:
+        for role in VOICE_ROLES:
+            for language in ("en", "bn"):
+                actual = Path(self.config.references[role][language]).resolve()
+                expected = DEFAULT_REFERENCES[role][language].resolve()
+                if actual != expected:
+                    raise ValueError(
+                        f"Only the approved {role}/{language} reference is allowed: "
+                        f"{expected}"
+                    )
+
     def load(self) -> None:
         if self.loaded:
             return
+        self._validate_reference_paths()
         import torch
 
         device = self.config.device
@@ -271,18 +304,24 @@ class BunoVoiceEngine:
             self.config.checkpoints_dir,
             device=device,
         )
-        target_ses: dict[str, Any] = {}
+        target_ses: dict[str, dict[str, Any]] = {}
         cache_dir = self.config.cache_dir or (
             Path(self.config.openvoice_dir) / "se_cache"
         )
         cache_dir.mkdir(parents=True, exist_ok=True)
         for role in VOICE_ROLES:
-            ref_path = Path(self.config.references[role])
-            if not ref_path.is_file():
-                raise FileNotFoundError(f"Reference voice missing for {role}: {ref_path}")
-            se = converter.extract_se(ref_path)
-            target_ses[role] = se
-            torch.save(se.cpu(), str(cache_dir / f"buno_{role}_se.pth"))
+            target_ses[role] = {}
+            for language in ("en", "bn"):
+                ref_path = Path(self.config.references[role][language])
+                if not ref_path.is_file():
+                    raise FileNotFoundError(
+                        f"Reference voice missing for {role}/{language}: {ref_path}"
+                    )
+                se = converter.extract_se(ref_path)
+                target_ses[role][language] = se
+                torch.save(
+                    se.cpu(), str(cache_dir / f"buno_{role}_{language}_se.pth")
+                )
         self._converter = converter
         self._target_ses = target_ses
         self._device = device
@@ -301,8 +340,14 @@ class BunoVoiceEngine:
             "base_voices": dict(self.config.base_voices),
             "voices": {
                 role: {
-                    "reference": str(self.config.references[role]),
-                    "tone_color_loaded": role in self._target_ses,
+                    "references": {
+                        language: str(path)
+                        for language, path in self.config.references[role].items()
+                    },
+                    "tone_colors_loaded": {
+                        language: language in self._target_ses.get(role, {})
+                        for language in ("en", "bn")
+                    },
                 }
                 for role in VOICE_ROLES
             },
@@ -348,7 +393,6 @@ class BunoVoiceEngine:
         text: str,
         voice: str = "main",
         language: str = "auto",
-        apply_openvoice: bool = True,
         rate: str | int | float = 0,
         volume: str | int | float = 50,
         pitch: str | int | float = 0,
@@ -356,8 +400,8 @@ class BunoVoiceEngine:
     ) -> SynthResult:
         """Synthesize ``text`` and return MP3 bytes plus generation metadata.
 
-        ``apply_openvoice=False`` is the EdgeTTS-only fallback (language-aware
-        base voice, no tone-color conversion).
+        Every output is converted to the selected language-specific Buno
+        reference. EdgeTTS is only the language-aware base TTS.
         """
         if not text or not text.strip():
             raise ValueError("text must not be empty")
@@ -374,7 +418,7 @@ class BunoVoiceEngine:
         started = time.time()
 
         with self._lock:
-            if apply_openvoice and not self.loaded:
+            if not self.loaded:
                 self.load()
             base_mp3 = asyncio.run(
                 self._edge_tts_bytes(
@@ -389,15 +433,8 @@ class BunoVoiceEngine:
                 "edge_rate": edge_rate,
                 "edge_pitch": edge_pitch,
                 "edge_volume": edge_volume,
-                "engine": "openvoice" if apply_openvoice else "edgetts",
+                "engine": "openvoice",
             }
-
-            if not apply_openvoice:
-                info["duration_s"] = round(
-                    float(self._mp3_duration(base_mp3)), 3
-                )
-                info["elapsed_s"] = round(time.time() - started, 3)
-                return SynthResult(audio=base_mp3, info=info)
 
             assert self._converter is not None
             tmp_base = self.config.cache_dir or (
@@ -413,7 +450,7 @@ class BunoVoiceEngine:
                 converted = self._converter.convert_from_se(
                     base_path,
                     src_se,
-                    self._target_ses[voice],
+                    self._target_ses[voice][language],
                     tau=self.config.tau if tau is None else float(tau),
                 )
             mp3 = _encode_mp3(
@@ -424,18 +461,6 @@ class BunoVoiceEngine:
             )
             info["elapsed_s"] = round(time.time() - started, 3)
             return SynthResult(audio=mp3, info=info)
-
-    @staticmethod
-    def _mp3_duration(mp3_bytes: bytes) -> float:
-        """Best-effort duration by decoding the generated base MP3."""
-        import soundfile as sf
-
-        try:
-            data, sr = sf.read(io.BytesIO(mp3_bytes))
-            return len(data) / float(sr)
-        except Exception:
-            return 0.0
-
 
 def load_engine_from_env(
     device: str | None = None,
@@ -465,12 +490,14 @@ def load_engine_from_env(
             else None
         ),
         references={
-            "main": configured_path(
-                "BUNO_VOICE_REFERENCE_MAIN", DEFAULT_REFERENCES["main"]
-            ),
-            "secondary": configured_path(
-                "BUNO_VOICE_REFERENCE_SECONDARY", DEFAULT_REFERENCES["secondary"]
-            ),
+            role: {
+                language: configured_path(
+                    REFERENCE_ENV_KEYS[(role, language)],
+                    DEFAULT_REFERENCES[role][language],
+                )
+                for language in ("en", "bn")
+            }
+            for role in VOICE_ROLES
         },
         base_voices={
             "bn": settings.get("BUNO_VOICE_BASE_BN")
@@ -489,6 +516,7 @@ __all__ = [
     "BunoVoiceEngine",
     "DEFAULT_BASE_VOICES",
     "DEFAULT_REFERENCES",
+    "REFERENCE_ENV_KEYS",
     "SynthResult",
     "ToneColorConverter",
     "VoiceEngineConfig",
