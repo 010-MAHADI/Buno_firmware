@@ -1,0 +1,328 @@
+#include "link.h"
+
+#include <string.h>
+#include "driver/gpio.h"
+#include "driver/uart.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
+#include "board_pins.h"
+#include "display.h"
+#include "protocol_gen.h"
+
+static const char *TAG = "buno_link_body";
+
+static portMUX_TYPE s_state_mux = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t s_tx_mutex = NULL;
+static buno_body_state_t s_state = {
+    .expr_base = 0,
+    .expr_intensity = 1,
+    .expr_modifier = 0,
+    .gaze_x = 0,
+    .gaze_y = 0,
+    .brightness_mode = 0,
+    .brightness_val = 80,
+    .speaking = 0,
+    .servo_power = BUNO_SERVO_POWER_MODE_OFF,
+};
+
+static uint8_t s_fw_major = 0;
+static uint8_t s_fw_minor = 2;
+static uint8_t s_fw_patch = 0;
+
+static uint16_t s_tx_seq = 1;
+static volatile int64_t s_last_rx_ms = 0;
+static volatile bool s_ever_connected = false;
+static volatile bool s_connected = false;
+static volatile bool s_proto_mismatch = false;
+static volatile bool s_reset_sent_for_outage = false;
+
+static volatile uint32_t s_rx_frames = 0;
+static volatile uint32_t s_tx_frames = 0;
+static volatile uint32_t s_crc_errors = 0;
+
+static uint16_t compute_state_hash(const buno_body_state_t *st) {
+    return buno_crc16_ccitt((const uint8_t *)st, sizeof(*st));
+}
+
+static uint32_t uptime_ms(void) {
+    return (uint32_t)(esp_timer_get_time() / 1000LL);
+}
+
+static void send_frame(uint8_t type, uint8_t flags, const void *payload, uint16_t len) {
+    uint8_t wire[BUNO_FRAME_MAX_WIRE_SIZE];
+    if (s_tx_mutex == NULL) {
+        return;
+    }
+    xSemaphoreTake(s_tx_mutex, portMAX_DELAY);
+    uint16_t seq = s_tx_seq++;
+    size_t wire_len = buno_frame_encode(type, flags, seq, payload, len, wire, sizeof(wire));
+    if (wire_len > 0) {
+        uart_write_bytes(LINK_UART, wire, wire_len);
+        s_tx_frames++;
+    }
+    xSemaphoreGive(s_tx_mutex);
+}
+
+static void send_hello(void) {
+    buno_msg_hello_t msg = {
+        .proto_major = BUNO_PROTO_VERSION_MAJOR,
+        .proto_minor = BUNO_PROTO_VERSION_MINOR,
+        .fw_major = s_fw_major,
+        .fw_minor = s_fw_minor,
+        .fw_patch = s_fw_patch,
+        .role = BUNO_ROLE_BODY,
+        .capabilities = 0x00000001u,
+    };
+    send_frame(BUNO_MSG_HELLO, 0, &msg, sizeof(msg));
+}
+
+static void send_heartbeat(void) {
+    buno_body_state_t snap;
+    buno_link_get_state(&snap);
+
+    buno_msg_heartbeat_t msg = {
+        .uptime_ms = uptime_ms(),
+        .state = s_connected ? 1 : 2,
+        .flags = 0,
+        .state_hash = compute_state_hash(&snap),
+        .battery_mv = 0,
+    };
+    send_frame(BUNO_MSG_HEARTBEAT, 0, &msg, sizeof(msg));
+}
+
+void buno_link_pulse_a_reset(void) {
+    ESP_LOGW(TAG, "Pulsing A_RESET (GPIO%d) open-drain LOW for 100ms", A_RESET);
+    gpio_set_direction(A_RESET, GPIO_MODE_OUTPUT);
+    gpio_set_level(A_RESET, 0);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    gpio_set_direction(A_RESET, GPIO_MODE_INPUT);
+}
+
+static void enter_safe_state(void) {
+    gpio_set_level(SERVO_EN, 0);
+    portENTER_CRITICAL(&s_state_mux);
+    s_state.servo_power = BUNO_SERVO_POWER_MODE_OFF;
+    s_state.speaking = 0;
+    portEXIT_CRITICAL(&s_state_mux);
+}
+
+static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
+    s_last_rx_ms = (int64_t)uptime_ms();
+    s_rx_frames++;
+    s_reset_sent_for_outage = false;
+
+    if (!s_connected) {
+        s_connected = true;
+        s_ever_connected = true;
+        ESP_LOGI(TAG, "ESP-A link UP");
+    }
+
+    if (hdr->flags & BUNO_FLAG_ACK_REQ) {
+        buno_msg_ack_t ack = {.ack_seq = hdr->seq, .code = 0};
+        send_frame(BUNO_MSG_ACK, 0, &ack, sizeof(ack));
+    }
+
+    switch (hdr->type) {
+        case BUNO_MSG_HELLO:
+            if (hdr->len == sizeof(buno_msg_hello_t)) {
+                buno_msg_hello_t h;
+                memcpy(&h, payload, sizeof(h));
+                if (h.proto_major != BUNO_PROTO_VERSION_MAJOR) {
+                    s_proto_mismatch = true;
+                    ESP_LOGE(TAG, "Protocol major mismatch: peer=%u.%u local=%u.%u",
+                             h.proto_major, h.proto_minor,
+                             BUNO_PROTO_VERSION_MAJOR, BUNO_PROTO_VERSION_MINOR);
+                } else {
+                    s_proto_mismatch = false;
+                    ESP_LOGI(TAG, "HELLO from role=%u fw=%u.%u.%u proto=%u.%u",
+                             h.role, h.fw_major, h.fw_minor, h.fw_patch,
+                             h.proto_major, h.proto_minor);
+                }
+                send_hello();
+            }
+            break;
+
+        case BUNO_MSG_PING:
+            if (hdr->len == sizeof(buno_msg_ping_t)) {
+                buno_msg_ping_t p;
+                memcpy(&p, payload, sizeof(p));
+                buno_msg_pong_t pong = {.t0_ms = p.t0_ms, .t1_ms = uptime_ms()};
+                send_frame(BUNO_MSG_PONG, 0, &pong, sizeof(pong));
+            }
+            break;
+
+        case BUNO_MSG_EXPR_SET:
+            if (hdr->len == sizeof(buno_msg_expr_set_t)) {
+                buno_msg_expr_set_t m;
+                memcpy(&m, payload, sizeof(m));
+                portENTER_CRITICAL(&s_state_mux);
+                s_state.expr_base = m.base;
+                s_state.expr_intensity = m.intensity;
+                s_state.expr_modifier = m.modifier;
+                portEXIT_CRITICAL(&s_state_mux);
+            }
+            break;
+
+        case BUNO_MSG_GAZE_SET:
+            if (hdr->len == sizeof(buno_msg_gaze_set_t)) {
+                buno_msg_gaze_set_t m;
+                memcpy(&m, payload, sizeof(m));
+                portENTER_CRITICAL(&s_state_mux);
+                s_state.gaze_x = m.x;
+                s_state.gaze_y = m.y;
+                portEXIT_CRITICAL(&s_state_mux);
+            }
+            break;
+
+        case BUNO_MSG_BRIGHTNESS:
+            if (hdr->len == sizeof(buno_msg_brightness_t)) {
+                buno_msg_brightness_t m;
+                memcpy(&m, payload, sizeof(m));
+                portENTER_CRITICAL(&s_state_mux);
+                s_state.brightness_mode = m.auto_mode;
+                s_state.brightness_val = m.value;
+                portEXIT_CRITICAL(&s_state_mux);
+                buno_display_set_brightness(m.value);
+            }
+            break;
+
+        case BUNO_MSG_STATE_SYNC:
+            if (hdr->len == sizeof(buno_msg_state_sync_t)) {
+                buno_msg_state_sync_t m;
+                memcpy(&m, payload, sizeof(m));
+                portENTER_CRITICAL(&s_state_mux);
+                s_state.expr_base = m.expr_base;
+                s_state.expr_intensity = m.expr_intensity;
+                s_state.expr_modifier = m.expr_modifier;
+                s_state.gaze_x = m.gaze_x;
+                s_state.gaze_y = m.gaze_y;
+                s_state.brightness_mode = m.brightness_mode;
+                s_state.brightness_val = m.brightness_val;
+                s_state.speaking = m.speaking;
+                s_state.servo_power = m.servo_power;
+                portEXIT_CRITICAL(&s_state_mux);
+                buno_display_set_brightness(m.brightness_val);
+            }
+            break;
+
+        case BUNO_MSG_HEARTBEAT:
+        default:
+            break;
+    }
+}
+
+static void link_rx_task(void *arg) {
+    (void)arg;
+    uint8_t rx_chunk[128];
+    uint8_t frame_buf[BUNO_FRAME_MAX_WIRE_SIZE];
+    size_t frame_pos = 0;
+
+    while (true) {
+        int n = uart_read_bytes(LINK_UART, rx_chunk, sizeof(rx_chunk), pdMS_TO_TICKS(20));
+        for (int i = 0; i < n; ++i) {
+            uint8_t b = rx_chunk[i];
+            if (b == BUNO_FRAME_DELIMITER) {
+                if (frame_pos > 0) {
+                    buno_frame_hdr_t hdr;
+                    uint8_t payload[BUNO_PROTO_MAX_PAYLOAD];
+                    if (buno_frame_decode(frame_buf, frame_pos, &hdr, payload, sizeof(payload))) {
+                        handle_frame(&hdr, payload);
+                    } else {
+                        s_crc_errors++;
+                    }
+                    frame_pos = 0;
+                }
+            } else if (frame_pos < sizeof(frame_buf)) {
+                frame_buf[frame_pos++] = b;
+            } else {
+                frame_pos = 0;
+                s_crc_errors++;
+            }
+        }
+    }
+}
+
+static void link_tx_task(void *arg) {
+    (void)arg;
+    send_hello();
+    TickType_t last_wake = xTaskGetTickCount();
+    uint32_t ticks = 0;
+
+    while (true) {
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1000 / BUNO_HEARTBEAT_HZ));
+        ticks++;
+        send_heartbeat();
+
+        if (!s_connected && (ticks % 10u == 0u)) {
+            send_hello();
+        }
+
+        if (s_ever_connected) {
+            int64_t silent_ms = (int64_t)uptime_ms() - s_last_rx_ms;
+            if (s_connected && silent_ms > BUNO_BODY_SAFE_TIMEOUT_MS) {
+                s_connected = false;
+                enter_safe_state();
+                ESP_LOGW(TAG, "ESP-A heartbeat lost (%lld ms) -> entered safe state",
+                         (long long)silent_ms);
+            }
+            if (!s_connected && !s_reset_sent_for_outage && silent_ms > BUNO_RESET_SILENCE_MS) {
+                s_reset_sent_for_outage = true;
+                buno_link_pulse_a_reset();
+            }
+        }
+    }
+}
+
+void buno_link_init(uint8_t fw_major, uint8_t fw_minor, uint8_t fw_patch) {
+    s_fw_major = fw_major;
+    s_fw_minor = fw_minor;
+    s_fw_patch = fw_patch;
+
+    const uart_config_t uart_cfg = {
+        .baud_rate = LINK_BAUD,
+        .data_bits = UART_DATA_8_BITS,
+        .parity = UART_PARITY_DISABLE,
+        .stop_bits = UART_STOP_BITS_1,
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE,
+        .source_clk = UART_SCLK_DEFAULT,
+    };
+    ESP_ERROR_CHECK(uart_driver_install(LINK_UART, 2048, 2048, 0, NULL, 0));
+    ESP_ERROR_CHECK(uart_param_config(LINK_UART, &uart_cfg));
+    ESP_ERROR_CHECK(uart_set_pin(LINK_UART, LINK_TX, LINK_RX, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));
+
+    s_tx_mutex = xSemaphoreCreateMutex();
+    configASSERT(s_tx_mutex != NULL);
+
+    ESP_LOGI(TAG, "UART1 link ready (%d baud, TX=GPIO%d, RX=GPIO%d)", LINK_BAUD, LINK_TX, LINK_RX);
+
+    xTaskCreatePinnedToCore(link_rx_task, "buno_link_rx", 4096, NULL, 5, NULL, 0);
+    xTaskCreatePinnedToCore(link_tx_task, "buno_link_tx", 4096, NULL, 4, NULL, 0);
+}
+
+bool buno_link_is_connected(void) {
+    return s_connected;
+}
+
+bool buno_link_ever_connected(void) {
+    return s_ever_connected;
+}
+
+bool buno_link_has_proto_mismatch(void) {
+    return s_proto_mismatch;
+}
+
+void buno_link_get_state(buno_body_state_t *out_state) {
+    portENTER_CRITICAL(&s_state_mux);
+    *out_state = s_state;
+    portEXIT_CRITICAL(&s_state_mux);
+}
+
+void buno_link_get_stats(uint32_t *rx_frames, uint32_t *tx_frames, uint32_t *crc_errors) {
+    if (rx_frames) *rx_frames = s_rx_frames;
+    if (tx_frames) *tx_frames = s_tx_frames;
+    if (crc_errors) *crc_errors = s_crc_errors;
+}

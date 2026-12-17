@@ -4,16 +4,18 @@
 #include "driver/gpio.h"
 #include "esp_app_desc.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "nvs_flash.h"
 
 #include "board_guard.h"
 #include "board_pins.h"
+#include "display.h"
+#include "link.h"
 #include "protocol_gen.h"
 
 static const char *TAG = "buno_body";
 
 static void init_safe_boot_pins(void) {
-    /* Keep servo power rail disabled at boot before any gait/servo logic exists. */
     gpio_config_t servo_en_cfg = {
         .pin_bit_mask = (1ULL << SERVO_EN),
         .mode = GPIO_MODE_OUTPUT,
@@ -24,7 +26,6 @@ static void init_safe_boot_pins(void) {
     ESP_ERROR_CHECK(gpio_config(&servo_en_cfg));
     ESP_ERROR_CHECK(gpio_set_level(SERVO_EN, 0));
 
-    /* Keep partner reset line released (input / high-Z) until link FSM is active (M1). */
     gpio_config_t a_reset_cfg = {
         .pin_bit_mask = (1ULL << A_RESET),
         .mode = GPIO_MODE_INPUT,
@@ -33,6 +34,46 @@ static void init_safe_boot_pins(void) {
         .intr_type = GPIO_INTR_DISABLE,
     };
     ESP_ERROR_CHECK(gpio_config(&a_reset_cfg));
+}
+
+static buno_disp_link_state_t current_disp_link_state(void) {
+    if (buno_link_has_proto_mismatch()) {
+        return BUNO_DISP_LINK_PROTO_MISMATCH;
+    }
+    if (buno_link_is_connected()) {
+        return BUNO_DISP_LINK_OK;
+    }
+    if (buno_link_ever_connected()) {
+        return BUNO_DISP_LINK_LOST;
+    }
+    return BUNO_DISP_LINK_WAITING;
+}
+
+static void display_task(void *arg) {
+    (void)arg;
+    buno_display_show_color_bars();
+    vTaskDelay(pdMS_TO_TICKS(1500));
+
+    TickType_t last_wake = xTaskGetTickCount();
+    uint32_t frame = 0;
+    while (true) {
+        buno_body_state_t st;
+        buno_link_get_state(&st);
+
+        /* Autonomous 150ms blink every ~3.5 seconds even when ESP-A is absent. */
+        uint32_t phase = frame % 105u;
+        bool blink_closed = (phase >= 100u);
+
+        buno_display_render_face(
+            st.expr_base,
+            st.gaze_x,
+            st.gaze_y,
+            blink_closed,
+            current_disp_link_state()
+        );
+        frame++;
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(33));
+    }
 }
 
 void app_main(void) {
@@ -57,12 +98,23 @@ void app_main(void) {
     }
 
     init_safe_boot_pins();
-    ESP_LOGI(TAG, "M0 board self-test ready. Report MAC=%s to docs/BOARDS.md", mac_str);
+    buno_display_init();
+    buno_link_init(0, 2, 0);
+
+    xTaskCreatePinnedToCore(display_task, "buno_display", 4096, NULL, 4, NULL, 1);
 
     uint32_t tick = 0;
     while (true) {
-        ESP_LOGI(TAG, "ALIVE role=buno-body fw=%s mac=%s uptime_s=%lu",
-                 app->version, mac_str, (unsigned long)(tick * 5));
+        uint32_t rx = 0, tx = 0, crc_err = 0;
+        buno_link_get_stats(&rx, &tx, &crc_err);
+        ESP_LOGI(TAG, "ALIVE role=buno-body fw=%s mac=%s link=%s rx=%lu tx=%lu crc_err=%lu up_s=%lu",
+                 app->version,
+                 mac_str,
+                 buno_link_is_connected() ? "OK" : (buno_link_ever_connected() ? "LOST" : "WAIT"),
+                 (unsigned long)rx,
+                 (unsigned long)tx,
+                 (unsigned long)crc_err,
+                 (unsigned long)(tick * 5));
         tick++;
         vTaskDelay(pdMS_TO_TICKS(5000));
     }

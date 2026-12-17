@@ -6,6 +6,7 @@
 #include "button.h"
 #include "config.h"
 #include "buno/board_guard.h"
+#include "buno/link.h"
 #include "buno/protocol_gen.h"
 
 #include <driver/gpio.h>
@@ -82,6 +83,8 @@ public:
         display_ = new NoDisplay();
         InitializeSafePins();
         InitializeButtons();
+        buno::Link::GetInstance().Start(0, 2, 0);
+        buno::Link::GetInstance().RegisterMcpTools();
     }
 
     virtual Led* GetLed() override {

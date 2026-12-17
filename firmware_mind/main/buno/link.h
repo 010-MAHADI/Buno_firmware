@@ -1,0 +1,81 @@
+#pragma once
+
+#include <cstdint>
+#include <mutex>
+#include <string>
+
+#include "protocol_gen.h"
+
+namespace buno {
+
+struct DesiredBodyState {
+    uint8_t expr_base = 0;
+    uint8_t expr_intensity = 1;
+    uint8_t expr_modifier = 0;
+    int8_t gaze_x = 0;
+    int8_t gaze_y = 0;
+    uint8_t brightness_mode = 0;
+    uint8_t brightness_val = 80;
+    uint8_t speaking = 0;
+    uint8_t servo_power = BUNO_SERVO_POWER_MODE_OFF;
+};
+
+class Link {
+public:
+    static Link& GetInstance() {
+        static Link instance;
+        return instance;
+    }
+
+    Link(const Link&) = delete;
+    Link& operator=(const Link&) = delete;
+
+    void Start(uint8_t fw_major = 0, uint8_t fw_minor = 2, uint8_t fw_patch = 0);
+    void RegisterMcpTools();
+
+    bool IsConnected() const { return connected_; }
+    bool EverConnected() const { return ever_connected_; }
+    int32_t ClockOffsetMs() const { return clock_offset_ms_; }
+
+    void SetExpression(uint8_t base, uint8_t intensity = 1, uint8_t modifier = 0, uint16_t hold_ms = 0);
+    void SetGaze(int8_t x, int8_t y, uint8_t speed = 50);
+    void PulseBodyReset();
+    std::string GetStatusJson() const;
+
+private:
+    Link() = default;
+
+    void RxTask();
+    void TxTask();
+    void SendFrame(uint8_t type, uint8_t flags, const void* payload, uint16_t len);
+    void SendHello();
+    void SendHeartbeat();
+    void SendPing();
+    void SendStateSync();
+    void HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload);
+    uint16_t ComputeDesiredStateHash() const;
+
+    mutable std::mutex state_mutex_;
+    std::mutex tx_mutex_;
+    DesiredBodyState desired_{};
+
+    uint8_t fw_major_ = 0;
+    uint8_t fw_minor_ = 2;
+    uint8_t fw_patch_ = 0;
+
+    uint16_t tx_seq_ = 1;
+    int64_t last_rx_ms_ = 0;
+    bool started_ = false;
+    bool connected_ = false;
+    bool ever_connected_ = false;
+    bool warn_logged_ = false;
+    bool reset_sent_for_outage_ = false;
+    uint8_t hash_mismatch_count_ = 0;
+    int32_t clock_offset_ms_ = 0;
+
+    uint32_t rx_frames_ = 0;
+    uint32_t tx_frames_ = 0;
+    uint32_t crc_errors_ = 0;
+};
+
+}  // namespace buno

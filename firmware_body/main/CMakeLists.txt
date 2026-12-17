@@ -2,14 +2,18 @@ idf_component_register(
     SRCS
         "app_main.c"
         "board_guard.c"
+        "display.c"
+        "link.c"
     INCLUDE_DIRS
         "."
     REQUIRES
         driver
         esp_app_format
         esp_driver_gpio
+        esp_driver_ledc
         esp_driver_spi
         esp_driver_uart
+        esp_lcd
         esp_system
         esp_timer
         nvs_flash
