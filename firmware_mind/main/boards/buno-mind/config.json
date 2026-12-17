@@ -5,6 +5,7 @@
         {
             "name": "buno-mind",
             "sdkconfig_append": [
+                "CONFIG_OTA_URL=\"http://192.168.1.102:8003/xiaozhi/ota/\"",
                 "CONFIG_BUNO_ALLOW_ANY_BOARD=y"
             ]
         }

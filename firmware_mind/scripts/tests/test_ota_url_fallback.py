@@ -1,11 +1,29 @@
 """Verify OTA URL selection uses shared validation before any HTTP request."""
 from pathlib import Path
+import json
 import shutil
 import subprocess
 import tempfile
 import unittest
+from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+class BunoOtaUrlConfigTests(unittest.TestCase):
+    def test_buno_mind_configures_one_pc_ota_endpoint(self):
+        config_path = ROOT / "main" / "boards" / "buno-mind" / "config.json"
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+        options = config["builds"][0]["sdkconfig_append"]
+        ota_options = [option for option in options if option.startswith("CONFIG_OTA_URL=")]
+
+        self.assertEqual(len(ota_options), 1)
+        ota_url = ota_options[0].split("=", 1)[1].strip('"')
+        parsed = urlparse(ota_url)
+        self.assertEqual(parsed.scheme, "http")
+        self.assertEqual(parsed.hostname, "192.168.1.102")
+        self.assertEqual(parsed.port, 8003)
+        self.assertEqual(parsed.path, "/xiaozhi/ota/")
 
 
 @unittest.skipUnless(shutil.which('c++'), 'requires a host C++ compiler')
@@ -15,7 +33,7 @@ class OtaUrlFallbackTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.tmp.cleanup)
         build = Path(cls.tmp.name)
-        source = (ROOT / 'main/ota.cc').read_text()
+        source = (ROOT / 'main/ota.cc').read_text(encoding="utf-8")
         start = source.index('std::string Ota::GetCheckVersionUrl()')
         end = source.index('std::unique_ptr<Http> Ota::SetupHttp()', start)
         # Validation itself is covered by the OTA URL tests. Control its result here

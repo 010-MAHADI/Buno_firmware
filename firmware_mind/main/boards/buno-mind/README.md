@@ -9,4 +9,6 @@ Custom XiaoZhi board definition for **Buno ESP-A "Mind"** (`ESP32-S3 N16R8 DevKi
   ```bash
   python scripts/build.py buno-mind
   ```
+- **PC server address:** Set `CONFIG_OTA_URL` once in this board's `config.json`. The OTA response supplies and persists the WebSocket URL, so do not duplicate the `ws://` address in firmware files. The currently configured OTA server is `http://192.168.1.102:8003/xiaozhi/ota/`; its response should provide `ws://192.168.1.102:8000/xiaozhi/v1/`.
+- A previously saved non-empty `ota_url` in NVS takes precedence over this build default. If the device was already provisioned with a different OTA URL, update its Custom OTA URL setting or clear that saved setting before using this default.
 - **Flash:** via the `'COM'` USB-C port (`CH343P`) at `0x0`.

@@ -2,6 +2,16 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Point ESP-A at PC XiaoZhi Server (2026-12-18)
+
+### Changed
+- Set the `buno-mind` build's single `CONFIG_OTA_URL` source in `firmware_mind/main/boards/buno-mind/config.json` to `http://192.168.1.102:8003/xiaozhi/ota/`. The firmware receives the WebSocket URL from the OTA response instead of duplicating it in firmware sources.
+- Documented that a previously saved non-empty `ota_url` in device NVS takes precedence over the compiled default.
+- Added a focused host test validating the board's configured OTA endpoint.
+
+### Verification
+- Local ESP-IDF build and physical flash have not yet been run; this PC has no `idf.py` on PATH. CI build will provide the flashable `buno-mind-firmware` artifact.
+
 ## [Unreleased] — Fix Windows Source-Server Prerequisites (2026-12-18)
 
 ### Added & Verified
