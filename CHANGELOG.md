@@ -2,6 +2,14 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Server Config & Voice Samples (2026-12-17)
+
+### Added
+- `server/`: Reworked `.env.example` + `config/.config.yaml.example` into a safe `${VAR}` template matching upstream `xiaozhi-esp32-server` schema (Gemini default / GPT switch via `BUNO_LLM`, OpenAI Whisper `OpenaiASR` Bangla ASR + optional Groq Whisper, never SenseVoice/FunASR; `GeminiVLLM`, SileroVAD, EdgeTTS with pitch/rate independence). Added `render_config.py` (`.env` → gitignored `data/.config.yaml`, required-key/placeholder validation, LLM whitelist, LAN-IP auto-detect, redacted output), updated `docker-compose.yml` (removed misleading env-var key injection), rewrote `README.md`, extended `.gitignore`.
+- `tools/tests/test_server_config.py`: 11 host tests for env parsing, placeholder/required-key rejection, Gemini default & GPT switch rendering, provider block names/types, redacted end-to-end render (+ optional PyYAML parse).
+- `docs/voice_samples/`: 4 Bangla + English EdgeTTS candidate pairs (`cand1_clear`, `cand2_cute`, `cand3_bright`, `cand4_multiling`), 4 pitch-independence check clips, and `README.md` with voices/pitches/rates/texts/durations. English candidates are male; final voice not locked. Pitch `+20Hz` vs `+0Hz` at `rate=+0%` kept identical durations (EN 4.152 s, BN 6.504 s) while spectral centroid rose.
+- Verified green CI run `50076003588` (`90735cbe`) for Part 2 and `50078643976` (`57cef0eb`) for Part 3; live local server Bangla+English E2E still pending (no Docker/WSL2 on current PC and no local API keys in `server/.env`).
+
 ## [Unreleased] — Milestone M2 (2026-12-17)
 
 ### Added & Fixed

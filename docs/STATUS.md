@@ -1,7 +1,7 @@
 # Buno Project Status
 
 **Current Milestone:** `M2` (Expressions + 30 Hz Lip-Sync — Mapped Procedural Faces)
-**Active Phase:** M2 CI Green (`40eff9bc`, Actions run `50072421650`); hardware verification for M1+M2 pending (sensors/servo parts not arrived; only 2 ESP32-S3 boards in hand)
+**Active Phase:** M2 CI Green (`40eff9bc`, Actions run `50072421650`); Part 2 server config renderer + Part 3 voice samples added. M1+M2 hardware verification pending (sensors/servo parts not arrived; only 2 ESP32-S3 boards in hand). Local server cloud E2E still blocked (no Docker/WSL2, no local API keys).
 **Last Updated:** 2026-12-17
 
 ## Gate Status (G1–G8)
@@ -10,7 +10,7 @@
 |---|---|---|---|
 | G1 | ESP-A 4-mic capture + DOA ±30° | Pending (M7) | M0 uses 1 front mic (`GPIO 6`) first |
 | G2 | A↔B UART1 921,600 link soak + lip-sync | Started (M1+M2) | `HELLO`, 5 Hz `HEARTBEAT` + state hash, `PING/PONG`, `STATE_SYNC`, 1.5s safe state, `B_RESET`/`A_RESET`; M2 adds `EXPR_SET`/`GAZE_SET`/`BRIGHTNESS`/`SPEAKING_STATE` and 30 Hz `MOUTH_LEVEL` with 100 ms stale-drop |
-| G3 | Bangla/English cloud server accuracy ≥85% | Pending (M5) | `server/` Docker minimal config template ready |
+| G3 | Bangla/English cloud server accuracy ≥85% | Pending (M5) | `server/render_config.py` + safe `.env`/override template ready and tested; live local Bangla+English E2E not run yet (blocked by no Docker/WSL2 + no real API keys) |
 | G4 | ESP-A concurrent workload 30 min | Pending (Phase 0a/M6) | — |
 | G5 | INA226 power budget measurement | Pending (M8) | — |
 | G6 | Mobility ballast walk test (350–400g) | Pending (M9) | — |
@@ -37,6 +37,18 @@
   - `firmware_body/` (`buno-body` `0.3.0`): Added `expression.h/.c` (21 clean-room procedural presets, intensity scaling, deterministic idle blink/saccade, lip-sync frame validation + 100 ms staleness), rewrote `display.c` into vector renderer v1 (12 eye shapes, brows, 11 mouth types, talking mouth from `MOUTH_LEVEL`, accents, link status bar), and hardened `link.c` validation/clamping (`EXPR_SET`, `STATE_SYNC` keeps old expr on invalid, gaze `[-10,10]`, brightness `[0,100]`, `SPEAKING_STATE`/mouth reset on transitions and safe state, `buno_link_get_mouth_level`).
   - Host tooling/tests: `tools/laptop_mind.py` and `tools/fake_body.py` extended with M2 builders, `BodySim` state/lip-sync model, and self-tests; added `tools/tests/test_m2_host.py` and `tools/tests/test_m2_logic.py` (compiles real `emotion_map.cc` / `expression.c` into C/C++ harnesses; locally on this Windows PC the compiled binaries are blocked by App Control `WinError 4551` after successful compilation, so those 2 tests self-skip locally while CI Ubuntu executes them for real).
 
+- **Part 2 (Server config tooling — CI Green, run `50076003588`, commit `90735cbe`):**
+  - Reworked `server/.env.example` (real-key placeholders, `BUNO_LLM=GeminiLLM` default / `OpenAILLM` GPT switch, model overrides, optional Groq key, EdgeTTS voice/pitch/rate/volume starting defaults) and `server/config/.config.yaml.example` into a safe `${VAR}` template matching upstream `xiaozhi-esp32-server` schema: `OpenaiASR` (Whisper, never SenseVoice/FunASR) + optional `GroqASR`, `GeminiLLM` (type `gemini`, default) / `OpenAILLM` (type `openai`), `GeminiVLLM` (cloud vision), `SileroVAD`, `EdgeTTS`, `nomem`, `function_call`, Buno prompt, `ws://${PC_LAN_IP}:8000/xiaozhi/v1/`, `timezone_offset: +6`.
+  - Added `server/render_config.py`: parses simple `KEY=VALUE` `.env`, rejects missing/`your_` placeholder required keys, validates `BUNO_LLM`, auto-detects LAN IP (override `PC_LAN_IP`), substitutes `${VAR}`/`${VAR:-default}` with unresolved-placeholder check, writes gitignored `server/data/.config.yaml`, prints redacted summary. Upstream does NOT expand env vars in YAML (verified in upstream `config_loader.py`), so rendering before `docker compose up -d` is required.
+  - Updated `server/docker-compose.yml` (removed misleading env-var key injection; mounts `./data`), `server/README.md` (Docker flow, `.env`→render→compose, source fallback, Gemini/GPT switch, Whisper/Groq Bangla ASR, EdgeTTS pitch independence, current blockers), `.gitignore` (`server/xiaozhi-esp32-server/`, `server/tmp/`, `server/.venv*/`).
+  - Added `tools/tests/test_server_config.py` (11 tests): `.env` parsing/quotes/export, required and placeholder key rejection, invalid LLM rejection, Gemini default render, GPT switch render, placeholder-default substitution, selected-module provider blocks exist with correct upstream names/types, redacted end-to-end `main()` render + optional PyYAML parse. Local run: 24 tests OK, 2 skipped (Windows App Control blocks the compiled M2 harness binaries; CI Linux runs them). Rendered template was also merged against upstream `config.yaml` in a temp venv with PyYAML: all selected modules resolve to defined provider blocks with correct types.
+  - **Live local server E2E (Bangla + English mic+speaker, latency/errors) NOT YET RUN:** this PC has no Docker, no WSL2, no admin elevation to enable them, and no real `GEMINI_API_KEY`/`OPENAI_API_KEY` exists in env or `server/.env`. No cloud latency/accuracy numbers are claimed. `server/data/.config.yaml` was not created with real keys.
+
+- **Part 3 (Voice samples — CI Green, run `50078643976`, commit `57cef0eb`):**
+  - Generated 4 candidate Bangla + English pairs with EdgeTTS into `docs/voice_samples/` (`cand1_clear`, `cand2_cute`, `cand3_bright`, `cand4_multiling`: 8 clips) + 4 pitch-check clips + `docs/voice_samples/README.md` table. All English voices are male (`en-US-BrianNeural`, `en-US-AndrewNeural`, `en-US-BrianMultilingualNeural`); Bangla voices are male (`bn-BD-PradeepNeural`, `bn-IN-BashkarNeural`). Final voice NOT locked.
+  - Pitch independence verified by decoding MP3s with `ffmpeg` (mono 24 kHz PCM): `+0Hz` vs `+20Hz` at `rate=+0%` kept duration identical (English 4.152 s vs 4.152 s; Bangla 6.504 s vs 6.504 s) while spectral centroid rose (EN 1396→1547 Hz; BN 1023→1051 Hz), proving pitch raise does not speed up speech.
+  - EdgeTTS service intermittently closed connections (WebSocket 1006) during generation; retried until complete, all 12 committed MP3s are non-truncated (sizes verified).
+
 ## Hardware Verification Still Needed (M1 + M2)
 
 - Flash latest `buno-mind-firmware` and `buno-body-firmware` from run `50072421650` (via `'COM'`, merged bin at `0x0`; `CONFIG_BUNO_ALLOW_ANY_BOARD=y` still enabled).
@@ -46,5 +58,5 @@
 ## Exact Next Steps
 
 1. Benchmark M1+M2 hardware when ready (display + UART link only needs the two ESP32-S3 boards; mics/speaker still pending).
-2. Part 2: run local PC `xiaozhi-esp32-server` (Bangla + English, Gemini default / GPT switchable, Whisper/Gemini ASR for Bangla) and report latency/errors; currently blocked by no Docker/WSL2 and missing local API keys (`server/.env` absent).
-3. Part 3: generate 3–4 Bangla + English TTS voice sample pairs (English male/not female, pitch raised without speed-up) for Mahadi to pick; final voice not locked yet.
+2. Part 2 live E2E (Mahadi, with real keys): copy `server/.env.example` → `server/.env`, put real `GEMINI_API_KEY`/`OPENAI_API_KEY`, run `python server/render_config.py`, then `cd server && docker compose up -d` (Docker Desktop + WSL2 must be installed first). Run Bangla + English conversations via PC/phone mic+speaker, record latency/errors; switch `BUNO_LLM=OpenAILLM` and re-render to test GPT.
+3. Part 3: listen to `docs/voice_samples/cand1..4_{bn,en}.mp3` and choose a favorite (and optional pitch/rate tweak); then we set `EDGE_VOICE`/`EDGE_PITCH`/`EDGE_RATE` and wire the chosen English voice for per-language TTS.
