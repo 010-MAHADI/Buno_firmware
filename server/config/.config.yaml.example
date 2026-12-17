@@ -33,7 +33,7 @@ selected_module:
   # Bangla ASR: OpenAI Whisper (`OpenaiASR`). Never use SenseVoice/FunASR for Bangla.
   # Optional alternative: GroqASR (also Whisper large-v3-turbo) — change ASR below.
   ASR: OpenaiASR
-  LLM: ${BUNO_LLM}             # GeminiLLM (default) or OpenAILLM (GPT)
+  LLM: ${BUNO_LLM}             # GeminiLLM (default), GeminiOpenAILLM (REST/no gRPC), or OpenAILLM (GPT)
   VLLM: GeminiVLLM
   TTS: BunoVoice
   Memory: nomem
@@ -75,6 +75,15 @@ LLM:
     model_name: "${GEMINI_MODEL}"
     http_proxy: "${HTTP_PROXY_URL}"
     https_proxy: "${HTTPS_PROXY_URL}"
+  GeminiOpenAILLM:
+    type: openai
+    base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+    model_name: "${GEMINI_MODEL}"
+    api_key: ${GEMINI_API_KEY}
+    temperature: 0.7
+    max_tokens: 500
+    top_p: 1
+    frequency_penalty: 0
   OpenAILLM:
     type: openai
     base_url: https://api.openai.com/v1

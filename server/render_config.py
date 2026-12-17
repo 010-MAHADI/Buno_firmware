@@ -55,7 +55,7 @@ DEFAULTS = {
 }
 
 REQUIRED = ("GEMINI_API_KEY", "OPENAI_API_KEY")
-ALLOWED_LLM = ("GeminiLLM", "OpenAILLM")
+ALLOWED_LLM = ("GeminiLLM", "GeminiOpenAILLM", "OpenAILLM")
 ALLOWED_VOICES = ("main", "secondary")
 ALLOWED_VOICE_ENGINES = ("openvoice",)
 VOICE_REFERENCE_FILES = {

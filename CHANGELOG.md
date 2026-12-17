@@ -2,6 +2,15 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Fix Windows Source-Server Prerequisites (2026-12-18)
+
+### Added & Verified
+- Added the F-drive-only Xiph Opus runtime (`opus.dll`) from the PyOgg 0.6.14a1 Windows wheel and installed `imageio-ffmpeg` 0.8.2; staged its bundled FFmpeg 9.0.2 executable as `ffmpeg.exe`. Verified the PyPI wheel and FFmpeg binary SHA-256 values.
+- Verified `import opuslib_next` and the upstream FFmpeg startup preflight succeed with the F-drive venv `Scripts` folder on `PATH`.
+
+### Fixed
+- Smart App Control blocked the Gemini SDK's native `grpcio` `cygrpc` extension. Added `GeminiOpenAILLM`, which uses Google's OpenAI-compatible Gemini REST endpoint and the existing XiaoZhi OpenAI provider. The direct F-drive source server then stayed alive, listened on ports 8000/8003, and logged `ws://192.168.1.102:8000/xiaozhi/v1/`. No Smart App Control policy was changed or bypassed. Native Opus/FFmpeg files remain under `F:\Buno-Tools`; no DLL or token was committed.
+
 ## [Unreleased] — Fix Voice Routing and Diagnose Reference Similarity (2026-12-18)
 
 ### Fixed

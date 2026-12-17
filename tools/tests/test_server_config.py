@@ -122,6 +122,24 @@ class ServerConfigTests(unittest.TestCase):
         self.assertIn("LLM: OpenAILLM", rendered)
         self.assertIn('model_name: "gpt-4.1-mini"', rendered)
 
+    def test_render_gemini_openai_compatible_rest_backend(self):
+        template = TEMPLATE.read_text(encoding="utf-8")
+        env = valid_env()
+        env["BUNO_LLM"] = "GeminiOpenAILLM"
+        rendered = self.mod.render_template(template, env)
+
+        self.assertIn("LLM: GeminiOpenAILLM", rendered)
+        provider = rendered.split("  GeminiOpenAILLM:\n", 1)[1].split(
+            "  OpenAILLM:\n", 1
+        )[0]
+        self.assertIn("type: openai", provider)
+        self.assertIn(
+            "base_url: https://generativelanguage.googleapis.com/v1beta/openai/",
+            provider,
+        )
+        self.assertIn('model_name: "gemini-2.5-flash"', provider)
+        self.assertIn("api_key: fake-gemini-key-for-test", provider)
+
     def test_missing_or_placeholder_key_rejected(self):
         template = TEMPLATE.read_text(encoding="utf-8")
         env = dict(self.mod.DEFAULTS)
@@ -229,6 +247,7 @@ class ServerConfigTests(unittest.TestCase):
             "  OpenaiASR:\n    type: openai",
             "  SileroVAD:\n    type: silero",
             "  GeminiLLM:\n    type: gemini",
+            "  GeminiOpenAILLM:\n    type: openai",
             "  OpenAILLM:\n    type: openai",
             "  GeminiVLLM:\n",
             "  BunoVoice:\n    type: custom",

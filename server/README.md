@@ -63,19 +63,18 @@ docker compose logs -f
 
 ### 3b. Fallback: run upstream from source (no Docker)
 
-Windows source runs are not upstream's primary path (upstream expects Python 3.10 + `ffmpeg`/`libopus` and heavy deps such as `torch`/`onnxruntime`). Sketch:
+Windows source runs are not upstream's primary path and may be blocked by local application-control policy. This PC's runtime prerequisites are stored only under `F:\Buno-Tools`: `opus.dll` (Xiph libopus from the PyOgg 0.6.14a1 Windows wheel; wheel SHA-256 verified against PyPI) and `ffmpeg.exe` (FFmpeg 9.0.2 bundled with `imageio-ffmpeg` 0.8.2; binary SHA-256 verified). To make both discoverable, add the venv's `Scripts` directory to `PATH` before starting `app.py`:
 
 ```powershell
-git clone --depth 1 https://github.com/xinnan-tech/xiaozhi-esp32-server.git
-cd xiaozhi-esp32-server/main/xiaozhi-server
-# Use a Python 3.10 environment (conda recommended by upstream), install ffmpeg + libopus
-pip install -r requirements.txt
-# Copy Buno's rendered config into place:
-Copy-Item "<Buno repo>/server/data/.config.yaml" "data/.config.yaml"
-python app.py
+$server = 'F:\Buno-Tools\xiaozhi-esp32-server\main\xiaozhi-server'
+$env:PATH = "$server\.venv\Scripts;$env:PATH"
+$env:TEMP = 'F:\Buno-Tools\tmp'
+$env:TMP = 'F:\Buno-Tools\tmp'
+Set-Location $server
+& "$server\.venv\Scripts\python.exe" app.py
 ```
 
-`SileroVAD` downloads/uses the model directory `models/snakers4_silero-vad` per upstream's config; make sure it exists (upstream ships/downloads it as documented).
+`SileroVAD` uses `models/snakers4_silero-vad`. On this PC, the native Opus/FFmpeg checks pass. If Smart App Control blocks Gemini's native `grpcio` `cygrpc` extension, set `BUNO_LLM=GeminiOpenAILLM` in the ignored `server/.env` and rerender. This uses Google's OpenAI-compatible Gemini REST endpoint, not a new final voice, and avoids the blocked native gRPC module. Do not disable or bypass Smart App Control.
 
 ### 4. Point ESP-A (`buno-mind`) at the server
 
@@ -88,9 +87,10 @@ Edit `server/.env`:
 | `BUNO_LLM` | Meaning |
 |---|---|
 | `GeminiLLM` (default) | Gemini via `google-generativeai`, model `GEMINI_MODEL` (default `gemini-2.5-flash`) |
+| `GeminiOpenAILLM` | Gemini through Google's OpenAI-compatible REST endpoint and the existing OpenAI client; avoids importing native `grpcio`. Use this on Windows if Smart App Control blocks `cygrpc`. It still uses `GEMINI_API_KEY` and `GEMINI_MODEL`. |
 | `OpenAILLM` | GPT via OpenAI-compatible endpoint, model `OPENAI_MODEL` (default `gpt-4o-mini`) |
 
-Then re-run `python server/render_config.py` and restart the container (`docker compose restart`).
+Then re-run `python server/render_config.py` and restart the server. Google documents streaming and function calling on its OpenAI-compatible endpoint: <https://ai.google.dev/gemini-api/docs/openai>.
 
 ## Switching Bangla ASR to Groq Whisper
 
@@ -122,7 +122,7 @@ With no Wi-Fi, local wake-word detection, expressions, touch/reflex behavior, an
 
 - `server/render_config.py` and the config template are built and covered by host tests (`tools/tests/test_server_config.py`).
 - The F-drive OpenVoice V2 runtime extracts all four approved language/role tone colors for the local voice adapter; sample generation is documented above. This does not constitute a subjective voice-quality approval or a passed G3 test.
-- **Live local server E2E (Bangla + English mic/speaker) has NOT been run in this voice setup:** Docker/WSL2 and user-supplied API credentials must be available before testing; the local upstream source environment also lacks native `libopus`. Do not copy, display, or commit an existing `server/.env`. No latency or accuracy numbers are claimed.
+- **Windows source-server startup is verified:** the F-drive Opus/FFmpeg prerequisites pass, and `BUNO_LLM=GeminiOpenAILLM` starts without importing `grpcio`/`cygrpc`. The server listened on ports 8000/8003 and logged `ws://192.168.1.102:8000/xiaozhi/v1/`. **Live local mic/speaker E2E, accuracy, and latency have NOT yet been run.** Do not copy, display, or commit an existing `server/.env`.
 - Report any startup errors from `docker compose logs -f` or `python app.py` so we can fix them.
 
 ## Security Rules
