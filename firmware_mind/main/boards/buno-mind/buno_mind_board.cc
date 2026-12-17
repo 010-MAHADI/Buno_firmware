@@ -1,18 +1,23 @@
 #include "wifi_board.h"
 #include "led/led.h"
 #include "application.h"
+#include "assets/lang_config.h"
 #include "button.h"
 #include "config.h"
+#include "portal_settings.h"
 #include "buno/board_guard.h"
 #include "buno/buno_audio_codec.h"
 #include "buno/link.h"
 #include "buno/link_display.h"
 #include "buno/protocol_gen.h"
 
+#include <cstdio>
 #include <driver/gpio.h>
 #include <esp_log.h>
+#include <esp_mac.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
+#include <wifi_manager.h>
 
 #define TAG "BunoMindBoard"
 
@@ -67,6 +72,51 @@ private:
     }
 
 public:
+    // Buno Wi-Fi provisioning: AP SSID/hostname use "Buno-XXXX" (XXXX = last 2 MAC bytes)
+    // while keeping XiaoZhi's upstream WifiManager and portal settings groups intact.
+    void StartNetwork() override {
+        auto& wifi_manager = WifiManager::GetInstance();
+
+        WifiManagerConfig config;
+        config.ssid_prefix = "Buno";
+        config.language = Lang::CODE;
+        config.advanced_groups = MakeXiaozhiPortalSettings();
+
+        uint8_t mac[6];
+        if (esp_read_mac(mac, ESP_MAC_WIFI_STA) == ESP_OK) {
+            char hostname[32];
+            snprintf(hostname, sizeof(hostname), "%s-%02X%02X",
+                     config.ssid_prefix.c_str(), mac[4], mac[5]);
+            config.station_hostname = hostname;
+        }
+        wifi_manager.Initialize(config);
+
+        wifi_manager.SetEventCallback([this](WifiEvent event, const std::string& data) {
+            switch (event) {
+                case WifiEvent::Scanning:
+                    OnNetworkEvent(NetworkEvent::Scanning);
+                    break;
+                case WifiEvent::Connecting:
+                    OnNetworkEvent(NetworkEvent::Connecting, data);
+                    break;
+                case WifiEvent::Connected:
+                    OnNetworkEvent(NetworkEvent::Connected, data);
+                    break;
+                case WifiEvent::Disconnected:
+                    OnNetworkEvent(NetworkEvent::Disconnected);
+                    break;
+                case WifiEvent::ConfigModeEnter:
+                    OnNetworkEvent(NetworkEvent::WifiConfigModeEnter);
+                    break;
+                case WifiEvent::ConfigModeExit:
+                    OnNetworkEvent(NetworkEvent::WifiConfigModeExit);
+                    break;
+            }
+        });
+
+        TryWifiConnect();
+    }
+
     BunoMindBoard() : boot_button_(BOOT_BUTTON_GPIO) {
         char mac_str[18] = {0};
         board_ok_ = buno::CheckBoardGuard("buno-mind", mac_str, sizeof(mac_str));
