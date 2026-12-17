@@ -2,6 +2,15 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Milestone M2 (2026-12-17)
+
+### Added & Fixed
+- `shared/protocol/protocol.yaml` / `tools/gen_protocol.py`: Added `mouth_level_hz: 30`, `mouth_stale_ms: 100`, `expr_base` (21 bases `NEUTRAL`..`OFFLINE`), `expr_modifier` (`NONE`/`TALKING`), `*_COUNT` enum sentinels, and generated mouth constants in C and Python; regenerated all protocol artifacts.
+- `firmware_mind/` (`buno-mind` `0.3.0`): Added `buno/emotion_map.*` (XiaoZhi emotion -> Buno expression mapping), `buno/link_display.*` (`Display` subclass driving ESP-B expressions/status/talking state), `buno/buno_audio_codec.*` (RMS mouth level 0..100), and extended `buno/link.*` to 30 Hz TX with `SPEAKING_STATE`, 30 Hz `MOUTH_LEVEL` (stale >100 ms sends 0), `BRIGHTNESS`, MCP `self.buno.set_expression` / `self.buno.set_brightness`; no upstream XiaoZhi files modified.
+- `firmware_body/` (`buno-body` `0.3.0`): Added `expression.h/.c` (21 clean-room procedural expression presets, intensity scaling, deterministic idle blink/saccade, lip-sync validation with 100 ms stale drop), replaced M1 face renderer with vector renderer v1 (eyes/brows/mouths/accents + talking mouth + link bar), added `EXPR_SET`/`GAZE_SET`/`BRIGHTNESS`/`SPEAKING_STATE`/`MOUTH_LEVEL` validation and clamping plus `buno_link_get_mouth_level()` in `link.c`.
+- `tools/`: Extended `laptop_mind.py` and `fake_body.py` (M2 builders + `BodySim` + self-tests); added `tools/tests/test_m2_host.py` and `tools/tests/test_m2_logic.py` (host-compiled real-source C/C++ harnesses, run on Linux CI; compilation succeeds locally on Windows but execution is blocked by App Control `WinError 4551`).
+- Verified green M2 CI run `50072421650` (`40eff9bc`) across `host-tests`, `build-mind`, and `build-body` (artifacts `buno-mind-firmware` ~1.6 MB, `buno-body-firmware` ~183 KB).
+
 ## [Unreleased] — Milestone M1 (2026-12-17)
 
 ### Added & Fixed
