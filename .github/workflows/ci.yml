@@ -31,6 +31,9 @@ jobs:
       - name: Verify generated protocol files are up to date
         run: python tools/gen_protocol.py --check
 
+      - name: Verify generated M4 clip catalog is up to date
+        run: python tools/gen_buno_clips.py --check
+
       - name: Run Buno host protocol unit tests
         run: python -m unittest discover -s tools/tests -v
 

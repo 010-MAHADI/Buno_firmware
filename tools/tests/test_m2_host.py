@@ -25,7 +25,9 @@ class M2HostTests(unittest.TestCase):
         self.assertEqual(proto.ExprModifier.NONE, 0)
         self.assertEqual(proto.ExprModifier.TALKING, 1)
         self.assertEqual(proto.ExprModifier.COUNT, 5)
-        self.assertEqual(proto.SoundId.COUNT, 32)
+        self.assertEqual(proto.SoundId.COUNT, 34)
+        self.assertEqual(proto.SoundId.ELECTRIC_SHOCK, 33)
+        self.assertEqual(proto.SoundId.CRYING_WAIL, 34)
 
     def test_m2_builders_roundtrip(self) -> None:
         frames = [

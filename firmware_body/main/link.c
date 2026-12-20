@@ -35,6 +35,7 @@ static buno_body_state_t s_state = {
 };
 
 static buno_lipsync_t s_lipsync;
+static buno_clip_play_state_t s_clip;
 
 static uint8_t s_fw_major = 0;
 static uint8_t s_fw_minor = 4;
@@ -205,6 +206,7 @@ static void enter_safe_state(void) {
     s_state.servo_power = BUNO_SERVO_POWER_MODE_OFF;
     s_state.speaking = 0;
     buno_lipsync_reset(&s_lipsync);
+    s_clip.active = false;
     portEXIT_CRITICAL(&s_state_mux);
 }
 
@@ -269,6 +271,44 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
                 s_state.expr_intensity = m.intensity;
                 s_state.expr_modifier = m.modifier;
                 portEXIT_CRITICAL(&s_state_mux);
+            }
+            break;
+
+        case BUNO_MSG_CLIP_PLAY:
+            if (hdr->len == sizeof(buno_msg_clip_play_t)) {
+                buno_msg_clip_play_t m;
+                memcpy(&m, payload, sizeof(m));
+                if (m.clip_id == 0u) {
+                    portENTER_CRITICAL(&s_state_mux);
+                    s_clip.active = false;
+                    portEXIT_CRITICAL(&s_state_mux);
+                    break;
+                }
+                if (!buno_expr_valid_intensity(m.intensity) || m.loop > 1u) {
+                    ESP_LOGW(TAG, "Ignoring invalid CLIP_PLAY id=%u loop=%u intensity=%u",
+                             (unsigned)m.clip_id, (unsigned)m.loop, (unsigned)m.intensity);
+                    break;
+                }
+                const buno_clip_t *clip = buno_clips_find(m.clip_id);
+                if (clip == NULL) {
+                    ESP_LOGW(TAG, "Ignoring unknown CLIP_PLAY id=%u (catalog=%u)",
+                             (unsigned)m.clip_id, (unsigned)buno_clips_count());
+                    break;
+                }
+                if (clip->sound_id == 0u || clip->sound_id > BUNO_SOUND_ID_COUNT) {
+                    ESP_LOGE(TAG, "Clip %u has invalid sound_id=%u",
+                             (unsigned)m.clip_id, (unsigned)clip->sound_id);
+                    break;
+                }
+                uint32_t now_ms = uptime_ms();
+                portENTER_CRITICAL(&s_state_mux);
+                s_clip.active = true;
+                s_clip.clip_id = m.clip_id;
+                s_clip.loop = m.loop ? 1u : 0u;
+                s_clip.intensity = m.intensity;
+                s_clip.start_ms = now_ms;
+                portEXIT_CRITICAL(&s_state_mux);
+                buno_link_send_sound_req(clip->sound_id, (uint8_t)(m.intensity * 25u));
             }
             break;
 
@@ -561,6 +601,17 @@ uint8_t buno_link_get_mouth_level(uint32_t now_ms) {
         return 0;
     }
     return buno_lipsync_current_level(&ls, now_ms);
+}
+
+bool buno_link_get_clip_frame(uint32_t now_ms, buno_clip_frame_t *out) {
+    if (out == NULL) {
+        return false;
+    }
+    buno_clip_play_state_t play;
+    portENTER_CRITICAL(&s_state_mux);
+    play = s_clip;
+    portEXIT_CRITICAL(&s_state_mux);
+    return buno_clips_eval_current(&play, now_ms, out);
 }
 
 void buno_link_get_stats(uint32_t *rx_frames, uint32_t *tx_frames, uint32_t *crc_errors) {

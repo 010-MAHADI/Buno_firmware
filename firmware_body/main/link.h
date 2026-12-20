@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "clips.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -27,6 +29,9 @@ void buno_link_get_state(buno_body_state_t *out_state);
 /* Returns the current lip-sync mouth level (0..100), or 0 when not speaking
  * or when the last MOUTH_LEVEL frame is older than 100 ms. */
 uint8_t buno_link_get_mouth_level(uint32_t now_ms);
+/* Evaluate the currently requested CLIP_PLAY timeline. Returns false when no
+ * clip is active, catalog lookup fails, or a non-looping clip has expired. */
+bool buno_link_get_clip_frame(uint32_t now_ms, buno_clip_frame_t *out);
 void buno_link_get_stats(uint32_t *rx_frames, uint32_t *tx_frames, uint32_t *crc_errors);
 void buno_link_pulse_a_reset(void);
 

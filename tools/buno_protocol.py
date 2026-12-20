@@ -90,7 +90,9 @@ class SoundId:
     LIFTED_PEEP = 30
     SETDOWN_THUD = 31
     NIGHT_LULLABY = 32
-    COUNT = 32
+    ELECTRIC_SHOCK = 33
+    CRYING_WAIL = 34
+    COUNT = 34
 
 class PowerWarnLevel:
     NOTICE_30 = 1

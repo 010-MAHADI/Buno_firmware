@@ -9,6 +9,8 @@
 
 #include "board_guard.h"
 #include "board_pins.h"
+#include "buno_clips_data.h"
+#include "clips.h"
 #include "display.h"
 #include "expression.h"
 #include "link.h"
@@ -72,6 +74,9 @@ static void display_task(void *arg) {
         uint8_t expr_base = st.expr_base;
         uint8_t expr_intensity = st.expr_intensity;
         uint8_t expr_modifier = st.expr_modifier;
+        int8_t expr_gaze_x = st.gaze_x;
+        int8_t expr_gaze_y = st.gaze_y;
+        bool clip_blink = false;
         uint8_t ov_base = 0, ov_intensity = 0, ov_modifier = 0;
         if (buno_reflex_get_override(now_ms, &ov_base, &ov_intensity, &ov_modifier)) {
             expr_base = ov_base;
@@ -82,6 +87,16 @@ static void display_task(void *arg) {
             expr_base = BUNO_EXPR_BASE_CONFUSED;
             expr_intensity = 2;
             expr_modifier = BUNO_EXPR_MODIFIER_NONE;
+        } else {
+            buno_clip_frame_t clip;
+            if (buno_link_get_clip_frame(now_ms, &clip)) {
+                expr_base = clip.base;
+                expr_intensity = clip.intensity;
+                expr_modifier = clip.modifier;
+                expr_gaze_x = clip.gaze_x;
+                expr_gaze_y = clip.gaze_y;
+                clip_blink = clip.blink;
+            }
         }
 
         buno_sensors_snapshot_t snap;
@@ -99,14 +114,16 @@ static void display_task(void *arg) {
         int8_t idle_dx = 0;
         int8_t idle_dy = 0;
         buno_idle_update(&idle, now_ms, &blink_closed, &idle_dx, &idle_dy);
+        blink_closed = blink_closed || clip_blink;
+        idle_dy = (int8_t)(idle_dy + buno_idle_breathing(now_ms));
         uint8_t mouth = buno_link_get_mouth_level(now_ms);
 
         buno_display_render_expression(
             expr_base,
             expr_intensity,
             expr_modifier,
-            st.gaze_x,
-            st.gaze_y,
+            expr_gaze_x,
+            expr_gaze_y,
             blink_closed,
             mouth,
             idle_dx,
@@ -141,6 +158,11 @@ void app_main(void) {
     init_safe_boot_pins();
     buno_display_init();
     buno_sensors_init();
+    if (buno_clips_init(buno_clips_json, buno_clips_json_len)) {
+        ESP_LOGI(TAG, "Clip catalog ready (%u clips)", (unsigned)buno_clips_count());
+    } else {
+        ESP_LOGE(TAG, "Clip catalog parse failed; CLIP_PLAY disabled");
+    }
     buno_link_init(0, 4, 0);
     buno_reflex_init();
 

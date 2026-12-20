@@ -134,6 +134,88 @@ int main(void) {
 }
 """
 
+CLIPS_M4_HARNESS = r"""
+#include <stdio.h>
+#include <stdint.h>
+#include <string.h>
+#include "buno_clips_data.h"
+#include "clips.h"
+#include "protocol_gen.h"
+
+static int fails = 0;
+#define CHECK(cond) do { \
+    if (!(cond)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); fails++; } \
+} while (0)
+
+int main(void) {
+    static const uint16_t expected_sound[BUNO_EXPR_BASE_COUNT] = {
+        BUNO_SOUND_ID_GREETING_CHIRP, BUNO_SOUND_ID_HAPPY_CHIRP,
+        BUNO_SOUND_ID_CONTENT_PURR, BUNO_SOUND_ID_GIGGLE,
+        BUNO_SOUND_ID_PURR_LOVE, BUNO_SOUND_ID_BOUNCY_BOING,
+        BUNO_SOUND_ID_BASHFUL_PEEP, BUNO_SOUND_ID_SURPRISED_POP,
+        BUNO_SOUND_ID_ELECTRIC_SHOCK, BUNO_SOUND_ID_THINKING_TICK,
+        BUNO_SOUND_ID_CURIOUS_UP, BUNO_SOUND_ID_RELIEVED,
+        BUNO_SOUND_ID_HAPPY_CHIRP, BUNO_SOUND_ID_CURIOUS,
+        BUNO_SOUND_ID_CURIOUS_UP, BUNO_SOUND_ID_SAD_TONE,
+        BUNO_SOUND_ID_CRYING_WAIL, BUNO_SOUND_ID_SLEEPY_SIGH,
+        BUNO_SOUND_ID_ANGRY_GROWL, BUNO_SOUND_ID_ALERT_BEEP,
+        BUNO_SOUND_ID_OFFLINE_TONE, BUNO_SOUND_ID_BOUNCY_BOING,
+        BUNO_SOUND_ID_BASHFUL_PEEP, BUNO_SOUND_ID_CURIOUS,
+        BUNO_SOUND_ID_THINKING_TICK, BUNO_SOUND_ID_SAD_TONE,
+        BUNO_SOUND_ID_CURIOUS_DOWN, BUNO_SOUND_ID_STARTLED,
+        BUNO_SOUND_ID_ANNOYED, BUNO_SOUND_ID_SLEEPY_SIGH,
+        BUNO_SOUND_ID_YAWN, BUNO_SOUND_ID_NIGHT_LULLABY,
+        BUNO_SOUND_ID_WAKING_CHIRP, BUNO_SOUND_ID_DIZZY_WOBBLE,
+        BUNO_SOUND_ID_LOW_BATTERY_BEEP, BUNO_SOUND_ID_CHARGING_HUM,
+    };
+    CHECK(BUNO_EXPR_BASE_COUNT == 36);
+    CHECK(buno_clips_init(buno_clips_json, buno_clips_json_len));
+    CHECK(buno_clips_count() == 150);
+
+    for (uint8_t base = 0; base < BUNO_EXPR_BASE_COUNT; ++base) {
+        for (uint8_t variant = 0; variant < 4; ++variant) {
+            uint16_t clip_id = (uint16_t)(base * 4u + variant + 1u);
+            const buno_clip_t *clip = buno_clips_find(clip_id);
+            CHECK(clip != NULL);
+            if (clip != NULL) {
+                CHECK(clip->sound_id == expected_sound[base]);
+                CHECK(clip->keyframe_count >= 1u);
+            }
+        }
+    }
+
+    for (uint16_t id = 145; id <= 150; ++id) {
+        const buno_clip_t *clip = buno_clips_find(id);
+        CHECK(clip != NULL && clip->sound_id > 0u &&
+              clip->sound_id <= BUNO_SOUND_ID_COUNT);
+    }
+
+    buno_clip_play_state_t play = {
+        .active = true, .clip_id = 6, .loop = 0, .intensity = 2, .start_ms = 1000,
+    };
+    buno_clip_frame_t frame;
+    CHECK(buno_clips_eval_current(&play, 1240, &frame));
+    CHECK(frame.base == BUNO_EXPR_BASE_HAPPY && frame.gaze_x == -3);
+    CHECK(!buno_clips_eval_current(&play, 1900, &frame));
+
+    play.clip_id = 5;
+    play.loop = 1;
+    play.start_ms = UINT32_MAX - 100u;
+    CHECK(buno_clips_eval_current(&play, 50u, &frame));
+
+    buno_clip_catalog_t invalid;
+    const char *missing_sound =
+        "{\"clips\":[{\"id\":1,\"name\":\"x\",\"duration_ms\":1,"
+        "\"keyframes\":[{\"t\":0,\"base\":0,\"intensity\":1,\"modifier\":0}]}]}";
+    const char *bad_sound =
+        "{\"clips\":[{\"id\":1,\"name\":\"x\",\"sound_id\":35,\"duration_ms\":1,"
+        "\"keyframes\":[{\"t\":0,\"base\":0,\"intensity\":1,\"modifier\":0}]}]}";
+    CHECK(!buno_clips_parse_json(missing_sound, (uint32_t)strlen(missing_sound), &invalid));
+    CHECK(!buno_clips_parse_json(bad_sound, (uint32_t)strlen(bad_sound), &invalid));
+    return fails ? 1 : 0;
+}
+"""
+
 
 class M4LogicTests(unittest.TestCase):
     def test_expression_36x3x5_and_modifiers(self) -> None:
@@ -146,6 +228,22 @@ class M4LogicTests(unittest.TestCase):
             [BODY_MAIN],
             "expression_m4_harness.c",
             EXPRESSION_M4_HARNESS,
+        )
+
+    def test_150_clips_have_valid_sound_mappings_and_timelines(self) -> None:
+        cc = shutil.which("gcc")
+        if not cc:
+            self.skipTest("gcc not available")
+        _build_and_run(
+            cc,
+            [
+                BODY_MAIN / "clips.c",
+                BODY_MAIN / "expression.c",
+                BODY_MAIN / "buno_clips_data.c",
+            ],
+            [BODY_MAIN],
+            "clips_m4_harness.c",
+            CLIPS_M4_HARNESS,
         )
 
 

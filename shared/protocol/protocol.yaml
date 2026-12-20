@@ -80,6 +80,8 @@ enums:
     LIFTED_PEEP: 30
     SETDOWN_THUD: 31
     NIGHT_LULLABY: 32
+    ELECTRIC_SHOCK: 33
+    CRYING_WAIL: 34
   power_warn_level:
     NOTICE_30: 1
     LOW_20: 2

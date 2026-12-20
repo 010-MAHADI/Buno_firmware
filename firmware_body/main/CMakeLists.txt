@@ -2,6 +2,8 @@ idf_component_register(
     SRCS
         "app_main.c"
         "board_guard.c"
+        "buno_clips_data.c"
+        "clips.c"
         "display.c"
         "expression.c"
         "link.c"
