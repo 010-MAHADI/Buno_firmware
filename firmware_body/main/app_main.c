@@ -141,7 +141,7 @@ void app_main(void) {
     init_safe_boot_pins();
     buno_display_init();
     buno_sensors_init();
-    buno_link_init(0, 3, 0);
+    buno_link_init(0, 4, 0);
     buno_reflex_init();
 
     xTaskCreatePinnedToCore(display_task, "buno_display", 4096, NULL, 4, NULL, 1);

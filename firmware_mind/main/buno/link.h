@@ -65,7 +65,7 @@ public:
     Link(const Link&) = delete;
     Link& operator=(const Link&) = delete;
 
-    void Start(uint8_t fw_major = 0, uint8_t fw_minor = 3, uint8_t fw_patch = 0);
+    void Start(uint8_t fw_major = 0, uint8_t fw_minor = 4, uint8_t fw_patch = 0);
     void RegisterMcpTools();
 
     bool IsConnected() const { return connected_; }
@@ -118,7 +118,7 @@ private:
     uint8_t rx_payload_buf_[BUNO_PROTO_MAX_PAYLOAD]{};
 
     uint8_t fw_major_ = 0;
-    uint8_t fw_minor_ = 3;
+    uint8_t fw_minor_ = 4;
     uint8_t fw_patch_ = 0;
 
     uint16_t tx_seq_ = 1;

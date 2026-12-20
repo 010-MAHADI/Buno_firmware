@@ -133,7 +133,7 @@ public:
         display_ = new buno::LinkDisplay();
         InitializeSafePins();
         InitializeButtons();
-        buno::Link::GetInstance().Start(0, 3, 0);
+        buno::Link::GetInstance().Start(0, 4, 0);
         buno::Link::GetInstance().RegisterMcpTools();
     }
 

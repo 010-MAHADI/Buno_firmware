@@ -2,7 +2,18 @@
 
 All notable changes to the Buno project are documented in this file.
 
-## [Unreleased] — Milestone M3 Subtask 3: ESP-A Touch-to-Talk + Sensor MCP (2026-12-20)
+## [Unreleased] — Milestone M3 Subtask 4: Version 0.4.0 + M3 Hardware Test Report (2026-12-20)
+
+### Changed
+- Bumped Buno firmware/HELLO version to `0.4.0`: `firmware_body` `PROJECT_VER` and `buno_link_init(0,4,0)`/link defaults; `firmware_mind` `Link::Start` defaults and board boot to `0,4,0`.
+- Added `docs/M3_HARDWARE_TEST.md`: preparation/safety, ESP-B sensor and reflex/display checklist, ESP-A touch-to-talk/sensor MCP checklist, UART ACK/retry/safe-state checks, `[VERIFY]` list, and the required Mahadi test-report template. Added version-wiring assertions to `tools/tests/test_m3_host.py`.
+- No `v0.4.0` tag: release remains blocked on the M3 hardware report, M1+M2 hardware verification, and G2 soak.
+
+### Verified
+- Local: version wiring test passes; no protocol files changed, so `gen_protocol --check` remains clean. Full host test/self-test results and CI run are recorded after push.
+- Hardware M1+M2+M3 verification and G2 soak remain pending. M3 software/CI is not hardware validation.
+
+## [Unreleased] — Milestone M3 Subtask 3: ESP-A Touch-to-Talk + Sensor MCP (2026-12-20, CI Green)
 
 ### Added
 - `firmware_mind/main/buno/touch_talk.h/.cc`: `EVT_TOUCH` TAP toggles chat with `Application::ToggleChatState()` (safe event-group bit call from Link RX task); LONG/STROKE petting gestures are ignored; 350 ms TAP debounce prevents multi-tap stroke from repeated toggles; pure `TouchKindTriggersTalk()` / `TouchTalkDebounceAllows()` helpers (uint32 wrap-safe).
@@ -11,7 +22,8 @@ All notable changes to the Buno project are documented in this file.
 - `tools/tests/test_m3_host.py`: host tests for M3 enums, builders, MindSim auto-ACK/cache/touch debounce, BodySim ENV flow, and C++ harness compiling real `touch_talk.h` pure helpers.
 
 ### Verified
-- Local: `python tools/gen_protocol.py --check` up to date; 52 host tests OK (6 Windows App Control skips after compiling harnesses; CI Linux runs them); `laptop_mind.py --self-test` OK (11 frames); `fake_body.py --self-test` OK (M3 env/events). CI result for this commit is recorded in `docs/STATUS.md` after push.
+- Local: `python tools/gen_protocol.py --check` up to date; 52 host tests OK (6 Windows App Control skips after compiling harnesses; CI Linux runs them); `laptop_mind.py --self-test` OK (11 frames); `fake_body.py --self-test` OK (M3 env/events).
+- GitHub Actions run `50605744408` for commit `ddd6de1`: `Host Tests, Protocol Sync & Secret Scan` success (Linux executed the new touch_talk harness), `Build ESP-A (buno-mind)` success, `Build ESP-B (buno-body)` success; release bundle skipped as expected for non-tag push.
 - `[VERIFY]` hardware: TTP223 gesture classification/debounce UX, real BMP280 forced-read timing and serial ACK/ENV flow, MCP sensor tool answers on physical boards. M1+M2 hardware verification and G2 soak remain pending.
 
 ## [Unreleased] — Milestone M3 Subtask 2: ESP-B Reflex + Reliable Events (2026-12-20, CI Green)
