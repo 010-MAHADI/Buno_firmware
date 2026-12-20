@@ -2,7 +2,19 @@
 
 All notable changes to the Buno project are documented in this file.
 
-## [Unreleased] — Milestone M3 Subtask 2: ESP-B Reflex + Reliable Events (2026-12-20)
+## [Unreleased] — Milestone M3 Subtask 3: ESP-A Touch-to-Talk + Sensor MCP (2026-12-20)
+
+### Added
+- `firmware_mind/main/buno/touch_talk.h/.cc`: `EVT_TOUCH` TAP toggles chat with `Application::ToggleChatState()` (safe event-group bit call from Link RX task); LONG/STROKE petting gestures are ignored; 350 ms TAP debounce prevents multi-tap stroke from repeated toggles; pure `TouchKindTriggersTalk()` / `TouchTalkDebounceAllows()` helpers (uint32 wrap-safe).
+- `firmware_mind/main/buno/link.h/.cc`: thread-safe `SensorCache`; RX handlers for `EVT_TOUCH`, `EVT_MOTION`, `EVT_EDGE` (4-bit mask validation), `EVT_OBSTACLE`, `LIGHT`, `ENV_DATA`, `ACK`, `NACK`; `RequestEnvironmentUpdate()` sends `ENV_REQ`; `GetSensorsJson()` exposes cached BMP280 temp/pressure (humidity unavailable `0xFFFF`), BH1750 lux, latest touch/motion/edge/obstacle with ages and counters; `GetStatusJson()` adds `ack_rx`, `nack_rx`, `events_rx`; MCP tool `self.buno.get_sensors` requests fresh env read when connected and returns cached JSON.
+- `tools/laptop_mind.py` + `tools/fake_body.py`: M3 A→B (`ENV_REQ`, `ACK`, `NACK`) and B→A (`EVT_TOUCH/MOTION/EDGE/OBSTACLE`, `LIGHT`, `ENV_DATA`, `ACK`, `NACK`) builders; `MindSim` host model (auto-ACK, cache, debounce); `BodySim` ENV_REQ→ENV_DATA response (ok=0 when sensor unavailable) and ACK/NACK counters; self-tests extended.
+- `tools/tests/test_m3_host.py`: host tests for M3 enums, builders, MindSim auto-ACK/cache/touch debounce, BodySim ENV flow, and C++ harness compiling real `touch_talk.h` pure helpers.
+
+### Verified
+- Local: `python tools/gen_protocol.py --check` up to date; 52 host tests OK (6 Windows App Control skips after compiling harnesses; CI Linux runs them); `laptop_mind.py --self-test` OK (11 frames); `fake_body.py --self-test` OK (M3 env/events). CI result for this commit is recorded in `docs/STATUS.md` after push.
+- `[VERIFY]` hardware: TTP223 gesture classification/debounce UX, real BMP280 forced-read timing and serial ACK/ENV flow, MCP sensor tool answers on physical boards. M1+M2 hardware verification and G2 soak remain pending.
+
+## [Unreleased] — Milestone M3 Subtask 2: ESP-B Reflex + Reliable Events (2026-12-20, CI Green)
 
 ### Added
 - `firmware_body/main/reflex_logic.h/.c` (pure 5 ms reflex FSM) + `reflex.h/.c` task:
@@ -15,7 +27,8 @@ All notable changes to the Buno project are documented in this file.
 
 ### Verified
 - Local: `python tools/gen_protocol.py --check` up to date; 44 host tests OK (5 Windows App Control skips for compiled harnesses); `laptop_mind.py --self-test` and `fake_body.py --self-test` OK.
-- Hardware M1+M2 verification and G2 soak remain pending; M3 thresholds/polarity/timing are `[VERIFY]` on physical boards. CI result for this commit is recorded in `docs/STATUS.md` after push.
+- GitHub Actions run `50604749974` for commit `65dada1`: `Host Tests, Protocol Sync & Secret Scan` success (Linux executed new outbox/reflex harnesses), `Build ESP-A (buno-mind)` success, `Build ESP-B (buno-body)` success; release bundle skipped as expected for non-tag push.
+- Hardware M1+M2 verification and G2 soak remain pending; M3 thresholds/polarity/timing are `[VERIFY]` on physical boards.
 
 ## [Unreleased] — Milestone M3 Subtask 1: ESP-B Sensors (2026-12-20)
 

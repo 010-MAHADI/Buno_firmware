@@ -7,17 +7,20 @@ import argparse
 import sys
 import time
 from buno_protocol import (
+    FLAG_ACK_REQ,
     FRAME_DELIMITER,
     LINK_BAUD_RATE,
     MOUTH_STALE_MS,
     ExprBase,
     ExprModifier,
     Frame,
+    MotionEvent,
     MsgId,
     PROTO_VERSION_MAJOR,
     PROTO_VERSION_MINOR,
     Role,
     ServoPowerMode,
+    TouchKind,
     pack_payload,
     unpack_payload,
 )
@@ -40,6 +43,48 @@ def build_hello(seq: int) -> bytes:
 def build_heartbeat(seq: int, uptime_ms: int, state_hash: int = 0, battery_mv: int = 4050) -> bytes:
     payload = pack_payload(MsgId.HEARTBEAT, uptime_ms, 1, 0, state_hash, battery_mv)
     return Frame(MsgId.HEARTBEAT, 0, seq, payload).encode()
+
+
+def build_ack(seq: int, ack_seq: int, code: int = 0) -> bytes:
+    return Frame(MsgId.ACK, 0, seq, pack_payload(MsgId.ACK, ack_seq & 0xFFFF, code & 0xFF)).encode()
+
+
+def build_nack(seq: int, nack_seq: int, code: int = 0) -> bytes:
+    return Frame(MsgId.NACK, 0, seq, pack_payload(MsgId.NACK, nack_seq & 0xFFFF, code & 0xFF)).encode()
+
+
+def build_evt_touch(seq: int, kind: int, reliable: bool = True) -> bytes:
+    flags = FLAG_ACK_REQ if reliable else 0
+    return Frame(MsgId.EVT_TOUCH, flags, seq, pack_payload(MsgId.EVT_TOUCH, kind)).encode()
+
+
+def build_evt_motion(seq: int, kind: int, param: int = 0, reliable: bool = True) -> bytes:
+    flags = FLAG_ACK_REQ if reliable else 0
+    return Frame(MsgId.EVT_MOTION, flags, seq, pack_payload(MsgId.EVT_MOTION, kind, param)).encode()
+
+
+def build_evt_edge(seq: int, sensor_mask: int, reliable: bool = True) -> bytes:
+    flags = FLAG_ACK_REQ if reliable else 0
+    return Frame(MsgId.EVT_EDGE, flags, seq,
+                 pack_payload(MsgId.EVT_EDGE, sensor_mask & 0xFF)).encode()
+
+
+def build_evt_obstacle(seq: int, distance_mm: int, reliable: bool = True) -> bytes:
+    flags = FLAG_ACK_REQ if reliable else 0
+    return Frame(MsgId.EVT_OBSTACLE, flags, seq,
+                 pack_payload(MsgId.EVT_OBSTACLE, distance_mm & 0xFFFF)).encode()
+
+
+def build_light(seq: int, lux: int) -> bytes:
+    return Frame(MsgId.LIGHT, 0, seq, pack_payload(MsgId.LIGHT, lux & 0xFFFF)).encode()
+
+
+def build_env_data(seq: int, temp_c_x100: int = 2650, pressure_pa: int = 101325,
+                   ok: int = 1, humidity_x100: int = 0xFFFF) -> bytes:
+    return Frame(
+        MsgId.ENV_DATA, 0, seq,
+        pack_payload(MsgId.ENV_DATA, temp_c_x100, humidity_x100, pressure_pa, 1 if ok else 0),
+    ).encode()
 
 
 def _signed16(value: int) -> int:
@@ -75,12 +120,31 @@ class BodySim:
         self.rejected = 0
         self.accepted_mouth_frames = 0
         self.dropped_mouth_frames = 0
+        self.env_req_count = 0
+        self.env_req_flags = 0
+        self.env_valid = True
+        self.env_temp_c_x100 = 2650
+        self.env_pressure_pa = 101325
+        self.ack_rx = 0
+        self.nack_rx = 0
+        self._tx_seq = 1
+        self.pending_frames: list[Frame] = []
 
     def reset_mouth(self) -> None:
         self.mouth_level = 0
         self.mouth_ts_ms = 0
         self.mouth_rx_ms = 0
         self.has_mouth_frame = False
+
+    def _next_seq(self) -> int:
+        seq = self._tx_seq
+        self._tx_seq = (self._tx_seq + 1) & 0xFFFF
+        return seq
+
+    def take_pending(self) -> list[Frame]:
+        frames = list(self.pending_frames)
+        self.pending_frames.clear()
+        return frames
 
     def _on_mouth_frame(self, level: int, ts_ms: int, now_ms: int) -> bool:
         level = _clamp(level, 0, 100)
@@ -157,6 +221,21 @@ class BodySim:
             self.state["speaking"] = speaking
             if fields["servo_power"] < ServoPowerMode.COUNT:
                 self.state["servo_power"] = fields["servo_power"]
+        elif msg == MsgId.ENV_REQ:
+            self.env_req_count += 1
+            self.env_req_flags = fields["req_flags"]
+            ok = 1 if self.env_valid else 0
+            temp_c_x100 = self.env_temp_c_x100 if self.env_valid else 0
+            pressure_pa = self.env_pressure_pa if self.env_valid else 0
+            response = Frame(
+                MsgId.ENV_DATA, 0, self._next_seq(),
+                pack_payload(MsgId.ENV_DATA, temp_c_x100, 0xFFFF, pressure_pa, ok),
+            )
+            self.pending_frames.append(response)
+        elif msg == MsgId.ACK:
+            self.ack_rx += 1
+        elif msg == MsgId.NACK:
+            self.nack_rx += 1
         return True
 
     @staticmethod
@@ -212,6 +291,8 @@ def run_body_serial(port: str, baud: int) -> int:
                         try:
                             frame = Frame.decode(raw_frame)
                             sim.handle_frame(frame, now_ms)
+                            for pending in sim.take_pending():
+                                ser.write(pending.encode())
                             fields, tail = unpack_payload(frame.msg_type, frame.payload)
                             print(
                                 f"BODY RX type=0x{frame.msg_type:02X} seq={frame.seq} "
@@ -272,7 +353,39 @@ def main() -> int:
         assert sim.current_mouth_level(1033) == 55
         assert feed(MsgId.SPEAKING_STATE, 0)
         assert sim.current_mouth_level(1033) == 0
-        print("fake_body self-test OK (packets + M2 expression/lip-sync state model).")
+
+        # M3: ENV_REQ produces one ENV_DATA response (humidity unavailable).
+        feed.now_ms = 2000
+        assert feed(MsgId.ENV_REQ, 1)
+        assert sim.env_req_count == 1 and sim.env_req_flags == 1
+        pending = sim.take_pending()
+        assert len(pending) == 1 and pending[0].msg_type == MsgId.ENV_DATA
+        env_fields, tail = unpack_payload(pending[0].msg_type, pending[0].payload)
+        assert tail == b""
+        assert env_fields["ok"] == 1
+        assert env_fields["temp_c_x100"] == 2650
+        assert env_fields["pressure_pa"] == 101325
+        assert env_fields["humidity_x100"] == 0xFFFF
+        sim.env_valid = False
+        assert feed(MsgId.ENV_REQ, 0)
+        pending = sim.take_pending()
+        env_fields, _ = unpack_payload(pending[0].msg_type, pending[0].payload)
+        assert env_fields["ok"] == 0 and env_fields["humidity_x100"] == 0xFFFF
+
+        # M3 builders round-trip with ACK_REQ flags on reliable events.
+        for wire, expected_type in (
+            (build_evt_touch(20, TouchKind.TAP), MsgId.EVT_TOUCH),
+            (build_evt_motion(21, MotionEvent.FREE_FALL, 0), MsgId.EVT_MOTION),
+            (build_evt_edge(22, 0x08), MsgId.EVT_EDGE),
+            (build_evt_obstacle(23, 120), MsgId.EVT_OBSTACLE),
+            (build_light(24, 450), MsgId.LIGHT),
+            (build_env_data(25), MsgId.ENV_DATA),
+        ):
+            decoded = Frame.decode(wire[:-1])
+            assert decoded.msg_type == expected_type
+            if expected_type in (MsgId.EVT_TOUCH, MsgId.EVT_MOTION, MsgId.EVT_EDGE, MsgId.EVT_OBSTACLE):
+                assert decoded.flags & FLAG_ACK_REQ
+        print("fake_body self-test OK (packets + M2 state/lip-sync + M3 env/events).")
         return 0
 
     return run_body_serial(args.port, args.baud)

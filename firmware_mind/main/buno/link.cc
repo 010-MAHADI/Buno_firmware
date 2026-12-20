@@ -11,6 +11,7 @@
 
 #include "boards/buno-mind/config.h"
 #include "mcp_server.h"
+#include "touch_talk.h"
 
 namespace buno {
 
@@ -123,6 +124,20 @@ void Link::RegisterMcpTools() {
             int y = props["y"].value<int>();
             SetGaze(static_cast<int8_t>(x), static_cast<int8_t>(y));
             return true;
+        });
+
+    mcp.AddTool(
+        "self.buno.get_sensors",
+        "Read cached ESP-B sensor telemetry: BMP280 temperature (temp_c) and pressure (pressure_pa),"
+        " BH1750 ambient light (lux), and the latest touch/motion/edge/obstacle events. ESP-B's BMP280"
+        " has no humidity sensor (humidity_x100=65535 unavailable). Also asks ESP-B for a fresh"
+        " environment reading; the reply is cached asynchronously for the next call.",
+        PropertyList(),
+        [this](const PropertyList&) -> ToolResult {
+            if (IsConnected()) {
+                RequestEnvironmentUpdate(0);
+            }
+            return GetSensorsJson();
         });
 }
 
@@ -290,17 +305,100 @@ void Link::PulseBodyReset() {
     gpio_set_direction(BUNO_B_RESET_GPIO, GPIO_MODE_INPUT);
 }
 
+void Link::RequestEnvironmentUpdate(uint8_t req_flags) {
+    buno_msg_env_req_t msg = {.req_flags = req_flags};
+    SendFrame(BUNO_MSG_ENV_REQ, 0, &msg, sizeof(msg));
+}
+
 std::string Link::GetStatusJson() const {
-    char buf[192];
+    SensorCache sensors;
+    {
+        std::lock_guard<std::mutex> lock(sensor_mutex_);
+        sensors = sensors_;
+    }
+    char buf[320];
     std::snprintf(buf, sizeof(buf),
                   "{\"connected\":%s,\"ever_connected\":%s,\"rx\":%lu,\"tx\":%lu,"
-                  "\"crc_err\":%lu,\"clock_offset_ms\":%ld}",
+                  "\"crc_err\":%lu,\"ack_rx\":%lu,\"nack_rx\":%lu,\"events_rx\":%lu,"
+                  "\"clock_offset_ms\":%ld}",
                   connected_ ? "true" : "false",
                   ever_connected_ ? "true" : "false",
                   static_cast<unsigned long>(rx_frames_),
                   static_cast<unsigned long>(tx_frames_),
                   static_cast<unsigned long>(crc_errors_),
+                  static_cast<unsigned long>(sensors.ack_rx),
+                  static_cast<unsigned long>(sensors.nack_rx),
+                  static_cast<unsigned long>(sensors.events_rx),
                   static_cast<long>(clock_offset_ms_));
+    return std::string(buf);
+}
+
+std::string Link::GetSensorsJson() const {
+    SensorCache s;
+    {
+        std::lock_guard<std::mutex> lock(sensor_mutex_);
+        s = sensors_;
+    }
+    const uint32_t now_ms = UptimeMs();
+    auto age_ms = [now_ms](bool seen, uint32_t seen_ms) -> uint32_t {
+        return seen ? static_cast<uint32_t>(now_ms - seen_ms) : 0u;
+    };
+
+    char temp_text[24] = "0.00";
+    if (s.env_seen) {
+        int32_t temp = s.temp_c_x100;
+        bool negative = temp < 0;
+        uint32_t magnitude = negative ? static_cast<uint32_t>(-temp)
+                                      : static_cast<uint32_t>(temp);
+        std::snprintf(temp_text, sizeof(temp_text), "%s%lu.%02lu",
+                      negative ? "-" : "",
+                      static_cast<unsigned long>(magnitude / 100u),
+                      static_cast<unsigned long>(magnitude % 100u));
+    }
+    const bool humidity_available =
+        s.env_seen && s.env_ok && s.humidity_x100 != 0xFFFFu;
+
+    char buf[1024];
+    std::snprintf(
+        buf, sizeof(buf),
+        "{\"connected\":%s,"
+        "\"env\":{\"seen\":%s,\"ok\":%s,\"temp_c\":%s,\"temp_c_x100\":%d,"
+        "\"humidity_available\":%s,\"humidity_x100\":%u,\"pressure_pa\":%lu,"
+        "\"age_ms\":%lu},"
+        "\"light\":{\"seen\":%s,\"lux\":%u,\"age_ms\":%lu},"
+        "\"last_touch\":{\"seen\":%s,\"kind\":%u,\"age_ms\":%lu},"
+        "\"last_motion\":{\"seen\":%s,\"kind\":%u,\"param\":%u,\"age_ms\":%lu},"
+        "\"last_edge\":{\"seen\":%s,\"mask\":%u,\"age_ms\":%lu},"
+        "\"last_obstacle\":{\"seen\":%s,\"distance_mm\":%u,\"age_ms\":%lu},"
+        "\"stats\":{\"ack_rx\":%lu,\"nack_rx\":%lu,\"events_rx\":%lu}}",
+        connected_ ? "true" : "false",
+        s.env_seen ? "true" : "false",
+        s.env_ok ? "true" : "false",
+        temp_text,
+        static_cast<int>(s.temp_c_x100),
+        humidity_available ? "true" : "false",
+        static_cast<unsigned>(s.humidity_x100),
+        static_cast<unsigned long>(s.pressure_pa),
+        static_cast<unsigned long>(age_ms(s.env_seen, s.env_seen_ms)),
+        s.light_seen ? "true" : "false",
+        static_cast<unsigned>(s.light_lux),
+        static_cast<unsigned long>(age_ms(s.light_seen, s.light_seen_ms)),
+        s.touch_seen ? "true" : "false",
+        static_cast<unsigned>(s.touch_kind),
+        static_cast<unsigned long>(age_ms(s.touch_seen, s.touch_seen_ms)),
+        s.motion_seen ? "true" : "false",
+        static_cast<unsigned>(s.motion_kind),
+        static_cast<unsigned>(s.motion_param),
+        static_cast<unsigned long>(age_ms(s.motion_seen, s.motion_seen_ms)),
+        s.edge_seen ? "true" : "false",
+        static_cast<unsigned>(s.edge_mask),
+        static_cast<unsigned long>(age_ms(s.edge_seen, s.edge_seen_ms)),
+        s.obstacle_seen ? "true" : "false",
+        static_cast<unsigned>(s.obstacle_mm),
+        static_cast<unsigned long>(age_ms(s.obstacle_seen, s.obstacle_seen_ms)),
+        static_cast<unsigned long>(s.ack_rx),
+        static_cast<unsigned long>(s.nack_rx),
+        static_cast<unsigned long>(s.events_rx));
     return std::string(buf);
 }
 
@@ -369,6 +467,146 @@ void Link::HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload) {
                 std::memcpy(&p, payload, sizeof(p));
                 buno_msg_pong_t pong = {.t0_ms = p.t0_ms, .t1_ms = UptimeMs()};
                 SendFrame(BUNO_MSG_PONG, 0, &pong, sizeof(pong));
+            }
+            break;
+
+        case BUNO_MSG_EVT_TOUCH:
+            if (hdr.len == sizeof(buno_msg_evt_touch_t)) {
+                buno_msg_evt_touch_t evt{};
+                std::memcpy(&evt, payload, sizeof(evt));
+                if (evt.kind == BUNO_TOUCH_KIND_TAP ||
+                    evt.kind == BUNO_TOUCH_KIND_LONG ||
+                    evt.kind == BUNO_TOUCH_KIND_STROKE) {
+                    uint32_t now = UptimeMs();
+                    {
+                        std::lock_guard<std::mutex> lock(sensor_mutex_);
+                        sensors_.touch_seen = true;
+                        sensors_.touch_kind = evt.kind;
+                        sensors_.touch_seen_ms = now;
+                        sensors_.events_rx++;
+                    }
+                    ESP_LOGI(kTag, "EVT_TOUCH kind=%u", static_cast<unsigned>(evt.kind));
+                    TouchTalk::GetInstance().OnTouchEvent(evt.kind);
+                } else {
+                    ESP_LOGW(kTag, "EVT_TOUCH invalid kind=%u", static_cast<unsigned>(evt.kind));
+                }
+            }
+            break;
+
+        case BUNO_MSG_EVT_MOTION:
+            if (hdr.len == sizeof(buno_msg_evt_motion_t)) {
+                buno_msg_evt_motion_t evt{};
+                std::memcpy(&evt, payload, sizeof(evt));
+                if (evt.kind >= BUNO_MOTION_EVENT_LIFTED &&
+                    evt.kind <= BUNO_MOTION_EVENT_SET_DOWN) {
+                    uint32_t now = UptimeMs();
+                    {
+                        std::lock_guard<std::mutex> lock(sensor_mutex_);
+                        sensors_.motion_seen = true;
+                        sensors_.motion_kind = evt.kind;
+                        sensors_.motion_param = evt.param;
+                        sensors_.motion_seen_ms = now;
+                        sensors_.events_rx++;
+                    }
+                    ESP_LOGI(kTag, "EVT_MOTION kind=%u param=%u",
+                             static_cast<unsigned>(evt.kind), static_cast<unsigned>(evt.param));
+                } else {
+                    ESP_LOGW(kTag, "EVT_MOTION invalid kind=%u", static_cast<unsigned>(evt.kind));
+                }
+            }
+            break;
+
+        case BUNO_MSG_EVT_EDGE:
+            if (hdr.len == sizeof(buno_msg_evt_edge_t)) {
+                buno_msg_evt_edge_t evt{};
+                std::memcpy(&evt, payload, sizeof(evt));
+                uint32_t now = UptimeMs();
+                {
+                    std::lock_guard<std::mutex> lock(sensor_mutex_);
+                    sensors_.edge_seen = true;
+                    sensors_.edge_mask = static_cast<uint8_t>(evt.sensor_mask & 0x0Fu);
+                    sensors_.edge_seen_ms = now;
+                    sensors_.events_rx++;
+                }
+                ESP_LOGI(kTag, "EVT_EDGE lost_mask=0x%02X",
+                         static_cast<unsigned>(evt.sensor_mask & 0x0Fu));
+            }
+            break;
+
+        case BUNO_MSG_EVT_OBSTACLE:
+            if (hdr.len == sizeof(buno_msg_evt_obstacle_t)) {
+                buno_msg_evt_obstacle_t evt{};
+                std::memcpy(&evt, payload, sizeof(evt));
+                uint32_t now = UptimeMs();
+                {
+                    std::lock_guard<std::mutex> lock(sensor_mutex_);
+                    sensors_.obstacle_seen = true;
+                    sensors_.obstacle_mm = evt.distance_mm;
+                    sensors_.obstacle_seen_ms = now;
+                    sensors_.events_rx++;
+                }
+                ESP_LOGI(kTag, "EVT_OBSTACLE distance_mm=%u",
+                         static_cast<unsigned>(evt.distance_mm));
+            }
+            break;
+
+        case BUNO_MSG_LIGHT:
+            if (hdr.len == sizeof(buno_msg_light_t)) {
+                buno_msg_light_t light{};
+                std::memcpy(&light, payload, sizeof(light));
+                uint32_t now = UptimeMs();
+                std::lock_guard<std::mutex> lock(sensor_mutex_);
+                sensors_.light_seen = true;
+                sensors_.light_lux = light.lux;
+                sensors_.light_seen_ms = now;
+                ESP_LOGD(kTag, "LIGHT lux=%u", static_cast<unsigned>(light.lux));
+            }
+            break;
+
+        case BUNO_MSG_ENV_DATA:
+            if (hdr.len == sizeof(buno_msg_env_data_t)) {
+                buno_msg_env_data_t env{};
+                std::memcpy(&env, payload, sizeof(env));
+                uint32_t now = UptimeMs();
+                std::lock_guard<std::mutex> lock(sensor_mutex_);
+                sensors_.env_seen = true;
+                sensors_.env_ok = env.ok != 0;
+                sensors_.temp_c_x100 = env.temp_c_x100;
+                sensors_.humidity_x100 = env.humidity_x100;
+                sensors_.pressure_pa = env.pressure_pa;
+                sensors_.env_seen_ms = now;
+                ESP_LOGD(kTag, "ENV_DATA ok=%u temp_x100=%d humidity_x100=0x%04X pressure_pa=%lu",
+                         static_cast<unsigned>(env.ok), static_cast<int>(env.temp_c_x100),
+                         static_cast<unsigned>(env.humidity_x100),
+                         static_cast<unsigned long>(env.pressure_pa));
+            }
+            break;
+
+        case BUNO_MSG_ACK:
+            if (hdr.len == sizeof(buno_msg_ack_t)) {
+                buno_msg_ack_t ack{};
+                std::memcpy(&ack, payload, sizeof(ack));
+                uint32_t count = 0;
+                {
+                    std::lock_guard<std::mutex> lock(sensor_mutex_);
+                    count = ++sensors_.ack_rx;
+                }
+                ESP_LOGD(kTag, "ACK seq=%u code=%u (#%lu)",
+                         static_cast<unsigned>(ack.ack_seq), static_cast<unsigned>(ack.code),
+                         static_cast<unsigned long>(count));
+            }
+            break;
+
+        case BUNO_MSG_NACK:
+            if (hdr.len == sizeof(buno_msg_nack_t)) {
+                buno_msg_nack_t nack{};
+                std::memcpy(&nack, payload, sizeof(nack));
+                {
+                    std::lock_guard<std::mutex> lock(sensor_mutex_);
+                    sensors_.nack_rx++;
+                }
+                ESP_LOGW(kTag, "NACK seq=%u code=%u",
+                         static_cast<unsigned>(nack.nack_seq), static_cast<unsigned>(nack.code));
             }
             break;
 

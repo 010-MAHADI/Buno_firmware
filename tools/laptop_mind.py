@@ -8,14 +8,17 @@ import math
 import sys
 import time
 from buno_protocol import (
+    FLAG_ACK_REQ,
     FRAME_DELIMITER,
     LINK_BAUD_RATE,
     MOUTH_LEVEL_HZ,
     Frame,
     MsgId,
+    MotionEvent,
     PROTO_VERSION_MAJOR,
     PROTO_VERSION_MINOR,
     Role,
+    TouchKind,
     pack_payload,
     unpack_payload,
 )
@@ -63,6 +66,180 @@ def build_speaking_state(seq: int, speaking: bool) -> bytes:
 def build_brightness(seq: int, value: int, auto_mode: int = 0) -> bytes:
     payload = pack_payload(MsgId.BRIGHTNESS, 1 if auto_mode else 0, max(0, min(100, value)))
     return Frame(MsgId.BRIGHTNESS, 0, seq, payload).encode()
+
+
+def build_env_req(seq: int, req_flags: int = 0) -> bytes:
+    return Frame(MsgId.ENV_REQ, 0, seq, pack_payload(MsgId.ENV_REQ, req_flags & 0xFF)).encode()
+
+
+def build_ack(seq: int, ack_seq: int, code: int = 0) -> bytes:
+    return Frame(MsgId.ACK, 0, seq, pack_payload(MsgId.ACK, ack_seq & 0xFFFF, code & 0xFF)).encode()
+
+
+def build_nack(seq: int, nack_seq: int, code: int = 0) -> bytes:
+    return Frame(MsgId.NACK, 0, seq, pack_payload(MsgId.NACK, nack_seq & 0xFFFF, code & 0xFF)).encode()
+
+
+TOUCH_TALK_DEBOUNCE_MS = 350
+
+
+class MindSim:
+    """Host model of ESP-A M3 RX cache, touch-to-talk debounce, and ACK/ENV_REQ.
+
+    Mirrors firmware_mind/main/buno/link.cc + touch_talk.h for protocol-level
+    host tests without ESP hardware. ``handle_frame`` returns encoded replies
+    (auto-ACK for ACK_REQ frames) that a serial demo or test can send back.
+    """
+
+    def __init__(self) -> None:
+        self.connected = False
+        self.ever_connected = False
+        self._tx_seq = 100
+        self.frames_rx = 0
+        self.rejected = 0
+        self.ack_sent = 0
+        self.ack_rx = 0
+        self.nack_rx = 0
+        self.events_rx = 0
+
+        self.env_seen = False
+        self.env_ok = False
+        self.temp_c_x100 = 0
+        self.humidity_x100 = 0xFFFF
+        self.pressure_pa = 0
+        self.env_seen_ms = 0
+        self.light_seen = False
+        self.light_lux = 0
+        self.light_seen_ms = 0
+        self.touch_seen = False
+        self.touch_kind = 0
+        self.motion_seen = False
+        self.motion_kind = 0
+        self.motion_param = 0
+        self.edge_seen = False
+        self.edge_mask = 0
+        self.obstacle_seen = False
+        self.obstacle_mm = 0
+
+        self.touch_toggles = 0
+        self.last_toggle_ms: int | None = None
+
+    def _next_seq(self) -> int:
+        seq = self._tx_seq
+        self._tx_seq = (self._tx_seq + 1) & 0xFFFF
+        return seq
+
+    def request_env(self, req_flags: int = 0) -> bytes:
+        return Frame(
+            MsgId.ENV_REQ, 0, self._next_seq(), pack_payload(MsgId.ENV_REQ, req_flags & 0xFF)
+        ).encode()
+
+    def handle_frame(self, frame: Frame, now_ms: int) -> list[bytes]:
+        replies: list[bytes] = []
+        self.frames_rx += 1
+        if not self.connected:
+            self.connected = True
+            self.ever_connected = True
+
+        if frame.flags & FLAG_ACK_REQ:
+            ack = Frame(MsgId.ACK, 0, self._next_seq(),
+                        pack_payload(MsgId.ACK, frame.seq, 0))
+            replies.append(ack.encode())
+            self.ack_sent += 1
+
+        try:
+            fields, tail = unpack_payload(frame.msg_type, frame.payload)
+        except ValueError:
+            self.rejected += 1
+            return replies
+        if tail:
+            self.rejected += 1
+            return replies
+
+        msg = frame.msg_type
+        if msg == MsgId.EVT_TOUCH:
+            kind = fields["kind"]
+            if kind in (TouchKind.TAP, TouchKind.LONG, TouchKind.STROKE):
+                self.touch_seen = True
+                self.touch_kind = kind
+                self.events_rx += 1
+                if kind == TouchKind.TAP:
+                    elapsed = 0xFFFFFFFF if self.last_toggle_ms is None else (now_ms - self.last_toggle_ms) & 0xFFFFFFFF
+                    if self.last_toggle_ms is None or elapsed >= TOUCH_TALK_DEBOUNCE_MS:
+                        self.last_toggle_ms = now_ms & 0xFFFFFFFF
+                        self.touch_toggles += 1
+            else:
+                self.rejected += 1
+        elif msg == MsgId.EVT_MOTION:
+            kind = fields["kind"]
+            if MotionEvent.LIFTED <= kind < MotionEvent.LIFTED + MotionEvent.COUNT:
+                self.motion_seen = True
+                self.motion_kind = kind
+                self.motion_param = fields["param"]
+                self.events_rx += 1
+            else:
+                self.rejected += 1
+        elif msg == MsgId.EVT_EDGE:
+            self.edge_seen = True
+            self.edge_mask = fields["sensor_mask"] & 0x0F
+            self.events_rx += 1
+        elif msg == MsgId.EVT_OBSTACLE:
+            self.obstacle_seen = True
+            self.obstacle_mm = fields["distance_mm"]
+            self.events_rx += 1
+        elif msg == MsgId.LIGHT:
+            self.light_seen = True
+            self.light_lux = fields["lux"]
+            self.light_seen_ms = now_ms & 0xFFFFFFFF
+        elif msg == MsgId.ENV_DATA:
+            self.env_seen = True
+            self.env_ok = fields["ok"] != 0
+            self.temp_c_x100 = fields["temp_c_x100"]
+            self.humidity_x100 = fields["humidity_x100"]
+            self.pressure_pa = fields["pressure_pa"]
+            self.env_seen_ms = now_ms & 0xFFFFFFFF
+        elif msg == MsgId.ACK:
+            self.ack_rx += 1
+        elif msg == MsgId.NACK:
+            self.nack_rx += 1
+        return replies
+
+    def sensors_dict(self, now_ms: int) -> dict[str, object]:
+        def age(seen: bool, seen_ms: int) -> int:
+            return ((now_ms - seen_ms) & 0xFFFFFFFF) if seen else 0
+
+        return {
+            "connected": self.connected,
+            "env": {
+                "seen": self.env_seen,
+                "ok": self.env_ok,
+                "temp_c_x100": self.temp_c_x100,
+                "humidity_available": bool(
+                    self.env_seen and self.env_ok and self.humidity_x100 != 0xFFFF
+                ),
+                "humidity_x100": self.humidity_x100,
+                "pressure_pa": self.pressure_pa,
+                "age_ms": age(self.env_seen, self.env_seen_ms),
+            },
+            "light": {
+                "seen": self.light_seen,
+                "lux": self.light_lux,
+                "age_ms": age(self.light_seen, self.light_seen_ms),
+            },
+            "last_touch": {"seen": self.touch_seen, "kind": self.touch_kind},
+            "last_motion": {
+                "seen": self.motion_seen,
+                "kind": self.motion_kind,
+                "param": self.motion_param,
+            },
+            "last_edge": {"seen": self.edge_seen, "mask": self.edge_mask},
+            "last_obstacle": {"seen": self.obstacle_seen, "distance_mm": self.obstacle_mm},
+            "stats": {
+                "ack_rx": self.ack_rx,
+                "nack_rx": self.nack_rx,
+                "events_rx": self.events_rx,
+            },
+        }
 
 
 def build_state_sync(
@@ -181,12 +358,16 @@ def main() -> int:
             + build_brightness(7, 65)
             + build_state_sync(8, expr_base=2, expr_intensity=3, expr_modifier=1,
                                gaze_x=3, gaze_y=-4, brightness_val=55, speaking=1)
+            + build_env_req(9, 1)
+            + build_ack(10, 777, 0)
+            + build_nack(11, 778, 2)
         )
         parts = [p for p in sample.split(bytes([FRAME_DELIMITER])) if p]
-        assert len(parts) == 8, f"expected 8 frames, got {len(parts)}"
+        assert len(parts) == 11, f"expected 11 frames, got {len(parts)}"
         expected_types = [
             MsgId.HELLO, MsgId.HEARTBEAT, MsgId.EXPR_SET, MsgId.GAZE_SET,
             MsgId.MOUTH_LEVEL, MsgId.SPEAKING_STATE, MsgId.BRIGHTNESS, MsgId.STATE_SYNC,
+            MsgId.ENV_REQ, MsgId.ACK, MsgId.NACK,
         ]
         for i, (p, expected_type) in enumerate(zip(parts, expected_types)):
             frame = Frame.decode(p)
@@ -197,7 +378,13 @@ def main() -> int:
                 assert fields["level"] == 73 and fields["ts_ms"] == 1234
             if expected_type == MsgId.STATE_SYNC:
                 assert fields["expr_base"] == 2 and fields["expr_modifier"] == 1
-        print("laptop_mind self-test OK (8 M2 frames encoded and decoded).")
+            if expected_type == MsgId.ENV_REQ:
+                assert fields["req_flags"] == 1
+            if expected_type == MsgId.ACK:
+                assert fields["ack_seq"] == 777
+            if expected_type == MsgId.NACK:
+                assert fields["nack_seq"] == 778 and fields["code"] == 2
+        print("laptop_mind self-test OK (11 M2/M3 frames encoded and decoded).")
         return 0
 
     return run_demo_serial(args.port, args.baud)

@@ -20,6 +20,41 @@ struct DesiredBodyState {
     uint8_t servo_power = BUNO_SERVO_POWER_MODE_OFF;
 };
 
+/* Cached ESP-B telemetry/events received over UART1 (read via MCP/status). */
+struct SensorCache {
+    bool env_seen = false;
+    bool env_ok = false;
+    int16_t temp_c_x100 = 0;
+    uint16_t humidity_x100 = 0xFFFFu;
+    uint32_t pressure_pa = 0;
+    uint32_t env_seen_ms = 0;
+
+    bool light_seen = false;
+    uint16_t light_lux = 0;
+    uint32_t light_seen_ms = 0;
+
+    bool touch_seen = false;
+    uint8_t touch_kind = 0;
+    uint32_t touch_seen_ms = 0;
+
+    bool motion_seen = false;
+    uint8_t motion_kind = 0;
+    uint8_t motion_param = 0;
+    uint32_t motion_seen_ms = 0;
+
+    bool edge_seen = false;
+    uint8_t edge_mask = 0;
+    uint32_t edge_seen_ms = 0;
+
+    bool obstacle_seen = false;
+    uint16_t obstacle_mm = 0;
+    uint32_t obstacle_seen_ms = 0;
+
+    uint32_t ack_rx = 0;
+    uint32_t nack_rx = 0;
+    uint32_t events_rx = 0;
+};
+
 class Link {
 public:
     static Link& GetInstance() {
@@ -45,7 +80,11 @@ public:
     // Called from the audio output task with a 0..100 normalized PCM level.
     void OnAudioOutputLevel(uint8_t level);
     void PulseBodyReset();
+    /* Send ENV_REQ (a_to_b); ESP-B replies asynchronously with ENV_DATA. */
+    void RequestEnvironmentUpdate(uint8_t req_flags = 0);
     std::string GetStatusJson() const;
+    /* Cached BMP280/BH1750/event telemetry as a JSON object. */
+    std::string GetSensorsJson() const;
 
 private:
     Link() = default;
@@ -63,8 +102,10 @@ private:
     uint16_t ComputeDesiredStateHash() const;
 
     mutable std::mutex state_mutex_;
+    mutable std::mutex sensor_mutex_;
     std::mutex tx_mutex_;
     DesiredBodyState desired_{};
+    SensorCache sensors_{};
 
     uint8_t audio_level_ = 0;
     int64_t audio_level_ms_ = 0;
