@@ -4,9 +4,10 @@
 
 #include "protocol_gen.h"
 
-/* 21 mapped expressions (18 from the XiaoZhi table + listening/alert/offline).
- * Colors are RGB888; sizes are nominal mid-intensity pixels on the 240x240
- * ST7789 panel. Everything is parametric/vector so no image assets are stored.
+/* 36 mapped expressions: 18 from the XiaoZhi table + 18 Buno mood/status
+ * bases. Colors are RGB888; sizes are nominal mid-intensity pixels on the
+ * 240x240 ST7789 panel. Everything is parametric/vector -- no image assets.
+ * Base IDs 0..20 are locked append-only from M2; 21..35 were added in M4.
  */
 #define C_CYAN   70, 220, 255
 #define C_GREEN  80, 235, 200
@@ -104,6 +105,66 @@ static const buno_expr_params_t kPresets[BUNO_EXPR_BASE_COUNT] = {
         BUNO_EYE_DOT, 18, 18, 0, C_GRAY,
         BUNO_MOUTH_FLAT, 0, 32, 6, 0, 0, 0,
     },
+    /* EXCITED */ {
+        BUNO_EYE_WIDE, 54, 64, 0, C_WARM,
+        BUNO_MOUTH_WIDE_OPEN, 9, 56, 28, BUNO_ACCENT_SPARKLE, 1, 0,
+    },
+    /* SHY */ {
+        BUNO_EYE_ROUND, 44, 42, 0, C_PINK,
+        BUNO_MOUTH_TINY_SMILE, 4, 34, 8, BUNO_ACCENT_BLUSH, 0, 0,
+    },
+    /* CURIOUS */ {
+        BUNO_EYE_OVAL, 50, 62, -5, C_CYAN,
+        BUNO_MOUTH_O_SHAPE, 0, 26, 26, BUNO_ACCENT_QUESTION, 1, 0,
+    },
+    /* SUSPICIOUS */ {
+        BUNO_EYE_HALF_LID, 50, 34, 8, C_PURPLE,
+        BUNO_MOUTH_SMIRK, 2, 44, 10, 0, 2, 25,
+    },
+    /* DISAPPOINTED */ {
+        BUNO_EYE_HALF_LID, 44, 28, 0, C_BLUE,
+        BUNO_MOUTH_FROWN, -7, 46, 12, BUNO_ACCENT_SWEAT, 0, 0,
+    },
+    /* WORRIED */ {
+        BUNO_EYE_SAD, 46, 50, 0, C_BLUE,
+        BUNO_MOUTH_WAVY, -3, 46, 12, BUNO_ACCENT_SWEAT, 1, 0,
+    },
+    /* SCARED */ {
+        BUNO_EYE_WIDE, 58, 66, 0, C_WHITE,
+        BUNO_MOUTH_O_SHAPE, -2, 30, 30, BUNO_ACCENT_SWEAT | BUNO_ACCENT_ALERT, 1, 0,
+    },
+    /* ANNOYED */ {
+        BUNO_EYE_SQUINT, 48, 28, 12, C_AMBER,
+        BUNO_MOUTH_FROWN, -6, 44, 12, BUNO_ACCENT_ANGER, 2, 40,
+    },
+    /* BORED */ {
+        BUNO_EYE_HALF_LID, 44, 24, -4, C_GRAY,
+        BUNO_MOUTH_FLAT, -1, 36, 7, 0, 0, 0,
+    },
+    /* YAWN */ {
+        BUNO_EYE_SLEEP_ARC, 46, 26, 0, C_BLUE,
+        BUNO_MOUTH_YAWN, -2, 38, 34, BUNO_ACCENT_ZZZ, 0, 0,
+    },
+    /* ASLEEP */ {
+        BUNO_EYE_SLEEP_ARC, 46, 22, 0, C_BLUE,
+        BUNO_MOUTH_LINE, 0, 30, 6, BUNO_ACCENT_ZZZ, 0, 0,
+    },
+    /* WAKING */ {
+        BUNO_EYE_HALF_LID, 46, 38, 0, C_CYAN,
+        BUNO_MOUTH_O_SHAPE, 0, 24, 20, BUNO_ACCENT_ZZZ, 1, 0,
+    },
+    /* DIZZY */ {
+        BUNO_EYE_SPIRAL, 50, 50, 0, C_PURPLE,
+        BUNO_MOUTH_WAVY, 0, 42, 14, BUNO_ACCENT_SPIRAL, 0, 0,
+    },
+    /* LOW_BATTERY */ {
+        BUNO_EYE_DOT, 26, 24, 0, C_AMBER,
+        BUNO_MOUTH_FLAT, -1, 32, 7, BUNO_ACCENT_BATTERY_LOW, 1, 0,
+    },
+    /* CHARGING */ {
+        BUNO_EYE_HAPPY_ARC, 46, 26, 0, C_GREEN,
+        BUNO_MOUTH_SMILE, 6, 46, 12, BUNO_ACCENT_BATTERY_CHARGE | BUNO_ACCENT_SPARKLE, 1, 0,
+    },
 };
 
 typedef char buno_expression_table_size_check[
@@ -139,8 +200,12 @@ static uint8_t scale_dim(uint8_t value, uint32_t percent) {
     return (uint8_t)out;
 }
 
-bool buno_expr_resolve(uint8_t base, uint8_t intensity, buno_expr_params_t *out) {
-    if (out == NULL || !buno_expr_valid_base(base) || !buno_expr_valid_intensity(intensity)) {
+bool buno_expr_resolve_mod(
+    uint8_t base, uint8_t intensity, uint8_t modifier, buno_expr_params_t *out
+) {
+    if (out == NULL || !buno_expr_valid_base(base) ||
+        !buno_expr_valid_intensity(intensity) ||
+        !buno_expr_valid_modifier(modifier)) {
         return false;
     }
     *out = kPresets[base];
@@ -154,7 +219,41 @@ bool buno_expr_resolve(uint8_t base, uint8_t intensity, buno_expr_params_t *out)
     if (curve > 10) curve = 10;
     if (curve < -10) curve = -10;
     out->mouth_curve = (int8_t)curve;
+
+    switch (modifier) {
+        case BUNO_EXPR_MODIFIER_TIRED:
+            out->eye_h = scale_dim(out->eye_h, 82u);
+            curve = ((int32_t)out->mouth_curve * 80) / 100 - 1;
+            if (curve < -10) curve = -10;
+            out->mouth_curve = (int8_t)curve;
+            break;
+        case BUNO_EXPR_MODIFIER_BOUNCY:
+            out->eye_w = scale_dim(out->eye_w, 108u);
+            out->eye_h = scale_dim(out->eye_h, 110u);
+            out->mouth_h = scale_dim(out->mouth_h, 108u);
+            curve += 2;
+            if (curve > 10) curve = 10;
+            out->mouth_curve = (int8_t)curve;
+            break;
+        case BUNO_EXPR_MODIFIER_BASHFUL:
+            out->eye_h = scale_dim(out->eye_h, 88u);
+            out->mouth_w = scale_dim(out->mouth_w, 92u);
+            curve -= 1;
+            if (curve < -10) curve = -10;
+            out->mouth_curve = (int8_t)curve;
+            out->accent_flags |= BUNO_ACCENT_BLUSH;
+            break;
+        case BUNO_EXPR_MODIFIER_NONE:
+        case BUNO_EXPR_MODIFIER_TALKING:
+        default:
+            /* TALKING is applied by the runtime mouth/lip-sync layer. */
+            break;
+    }
     return true;
+}
+
+bool buno_expr_resolve(uint8_t base, uint8_t intensity, buno_expr_params_t *out) {
+    return buno_expr_resolve_mod(base, intensity, BUNO_EXPR_MODIFIER_NONE, out);
 }
 
 static uint32_t next_rand(buno_idle_t *st) {
@@ -205,6 +304,12 @@ void buno_idle_update(
     if (out_dy != NULL) {
         *out_dy = st->saccade_dy;
     }
+}
+
+int8_t buno_idle_breathing(uint32_t now_ms) {
+    /* 4 phases x 700 ms: relaxed in/out without a visible jump. */
+    static const int8_t kBreath[4] = {0, 1, 0, -1};
+    return kBreath[(now_ms / 700u) & 3u];
 }
 
 void buno_lipsync_init(buno_lipsync_t *ls) {

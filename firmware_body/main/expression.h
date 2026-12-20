@@ -21,6 +21,8 @@ typedef enum {
     BUNO_EYE_ANGRY,
     BUNO_EYE_DOT,
     BUNO_EYE_SLEEP_ARC,
+    BUNO_EYE_SPIRAL,
+    BUNO_EYE_COUNT,
 } buno_eye_shape_t;
 
 typedef enum {
@@ -35,6 +37,8 @@ typedef enum {
     BUNO_MOUTH_OPEN_FROWN,
     BUNO_MOUTH_TINY_SMILE,
     BUNO_MOUTH_WIDE_OPEN,
+    BUNO_MOUTH_YAWN,
+    BUNO_MOUTH_COUNT,
 } buno_mouth_type_t;
 
 #define BUNO_ACCENT_TEAR    0x0001u
@@ -47,6 +51,9 @@ typedef enum {
 #define BUNO_ACCENT_QUESTION 0x0080u
 #define BUNO_ACCENT_ALERT   0x0100u
 #define BUNO_ACCENT_TONGUE  0x0200u
+#define BUNO_ACCENT_SPIRAL  0x0400u
+#define BUNO_ACCENT_BATTERY_LOW 0x0800u
+#define BUNO_ACCENT_BATTERY_CHARGE 0x1000u
 
 typedef struct {
     uint8_t eye_shape;
@@ -70,6 +77,10 @@ bool buno_expr_valid_intensity(uint8_t intensity);
 bool buno_expr_valid_modifier(uint8_t modifier);
 const buno_expr_params_t *buno_expr_get_params(uint8_t base);
 bool buno_expr_resolve(uint8_t base, uint8_t intensity, buno_expr_params_t *out);
+/* Resolve base x intensity x modifier (36 x 3 x 5 = 540 combinations). */
+bool buno_expr_resolve_mod(
+    uint8_t base, uint8_t intensity, uint8_t modifier, buno_expr_params_t *out
+);
 
 /* Deterministic idle animation layer: blink + saccade. */
 typedef struct {
@@ -90,6 +101,8 @@ void buno_idle_update(
     int8_t *out_dx,
     int8_t *out_dy
 );
+/* Deterministic idle breathing offset in {-1, 0, 1} pixels (~2.8 s cycle). */
+int8_t buno_idle_breathing(uint32_t now_ms);
 
 /* Lip-sync: accepts fresh MOUTH_LEVEL frames, drops stale (>100 ms) frames. */
 typedef struct {

@@ -65,7 +65,32 @@ class SoundId:
     ANNOYED = 5
     RELIEVED = 6
     CURIOUS = 7
-    COUNT = 7
+    GREETING_CHIRP = 8
+    CURIOUS_UP = 9
+    CURIOUS_DOWN = 10
+    GIGGLE = 11
+    YAWN = 12
+    SLEEPY_SIGH = 13
+    WAKING_CHIRP = 14
+    DIZZY_WOBBLE = 15
+    LOW_BATTERY_BEEP = 16
+    CHARGING_HUM = 17
+    THINKING_TICK = 18
+    SURPRISED_POP = 19
+    SAD_TONE = 20
+    ANGRY_GROWL = 21
+    BASHFUL_PEEP = 22
+    BOUNCY_BOING = 23
+    CONTENT_PURR = 24
+    ALERT_BEEP = 25
+    OFFLINE_TONE = 26
+    EDGE_WARN = 27
+    OBSTACLE_HMM = 28
+    SHAKE_WARN = 29
+    LIFTED_PEEP = 30
+    SETDOWN_THUD = 31
+    NIGHT_LULLABY = 32
+    COUNT = 32
 
 class PowerWarnLevel:
     NOTICE_30 = 1
@@ -105,12 +130,30 @@ class ExprBase:
     ANGRY = 18
     ALERT = 19
     OFFLINE = 20
-    COUNT = 21
+    EXCITED = 21
+    SHY = 22
+    CURIOUS = 23
+    SUSPICIOUS = 24
+    DISAPPOINTED = 25
+    WORRIED = 26
+    SCARED = 27
+    ANNOYED = 28
+    BORED = 29
+    YAWN = 30
+    ASLEEP = 31
+    WAKING = 32
+    DIZZY = 33
+    LOW_BATTERY = 34
+    CHARGING = 35
+    COUNT = 36
 
 class ExprModifier:
     NONE = 0
     TALKING = 1
-    COUNT = 2
+    TIRED = 2
+    BOUNCY = 3
+    BASHFUL = 4
+    COUNT = 5
 
 class MsgId:
     HELLO = 0x01

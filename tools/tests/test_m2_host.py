@@ -18,11 +18,14 @@ class M2HostTests(unittest.TestCase):
     def test_protocol_m2_constants_and_enums(self) -> None:
         self.assertEqual(proto.MOUTH_LEVEL_HZ, 30)
         self.assertEqual(proto.MOUTH_STALE_MS, 100)
-        self.assertEqual(proto.ExprBase.COUNT, 21)
+        self.assertEqual(proto.ExprBase.COUNT, 36)
         self.assertEqual(proto.ExprBase.NEUTRAL, 0)
         self.assertEqual(proto.ExprBase.OFFLINE, 20)
+        self.assertEqual(proto.ExprBase.CHARGING, 35)
         self.assertEqual(proto.ExprModifier.NONE, 0)
         self.assertEqual(proto.ExprModifier.TALKING, 1)
+        self.assertEqual(proto.ExprModifier.COUNT, 5)
+        self.assertEqual(proto.SoundId.COUNT, 32)
 
     def test_m2_builders_roundtrip(self) -> None:
         frames = [
@@ -68,10 +71,10 @@ class M2HostTests(unittest.TestCase):
         # Out-of-range expression, intensity or modifier are ignored.
         before = dict(sim.state)
         for bad in (
-            laptop_mind.build_expr_set(3, 21, 2, 0, 0),
+            laptop_mind.build_expr_set(3, 36, 2, 0, 0),
             laptop_mind.build_expr_set(4, 3, 0, 0, 0),
             laptop_mind.build_expr_set(5, 3, 4, 0, 0),
-            laptop_mind.build_expr_set(6, 3, 2, 2, 0),
+            laptop_mind.build_expr_set(6, 3, 2, 5, 0),
         ):
             sim.handle_frame(_decode(bad), 20)
         self.assertEqual(sim.state, before)

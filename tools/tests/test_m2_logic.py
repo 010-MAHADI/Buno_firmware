@@ -63,8 +63,8 @@ static int fails = 0;
 struct Case { const char* name; uint8_t base; uint8_t intensity; };
 
 int main() {
-    CHECK(BUNO_EXPR_BASE_COUNT == 21);
-    CHECK(BUNO_EXPR_MODIFIER_COUNT == 2);
+    CHECK(BUNO_EXPR_BASE_COUNT == 36);
+    CHECK(BUNO_EXPR_MODIFIER_COUNT == 5);
 
     const Case cases[] = {
         {"neutral", BUNO_EXPR_BASE_NEUTRAL, 2},
@@ -138,8 +138,8 @@ static int fails = 0;
 } while (0)
 
 int main(void) {
-    CHECK(BUNO_EXPR_BASE_COUNT == 21);
-    CHECK(BUNO_EXPR_MODIFIER_COUNT == 2);
+    CHECK(BUNO_EXPR_BASE_COUNT == 36);
+    CHECK(BUNO_EXPR_MODIFIER_COUNT == 5);
     CHECK(BUNO_MOUTH_LEVEL_HZ == 30);
     CHECK(BUNO_MOUTH_STALE_MS == 100);
 
@@ -149,16 +149,18 @@ int main(void) {
         if (p == NULL) continue;
         CHECK(p->eye_w > 0 && p->eye_h > 0);
         CHECK(p->mouth_w > 0);
-        CHECK(p->eye_shape <= BUNO_EYE_SLEEP_ARC);
-        CHECK(p->mouth_type <= BUNO_MOUTH_WIDE_OPEN);
+        CHECK(p->eye_shape < BUNO_EYE_COUNT);
+        CHECK(p->mouth_type < BUNO_MOUTH_COUNT);
         CHECK(p->mouth_curve >= -10 && p->mouth_curve <= 10);
     }
     CHECK(buno_expr_get_params(BUNO_EXPR_BASE_COUNT) == NULL);
     CHECK(buno_expr_get_params(255) == NULL);
-    CHECK(buno_expr_valid_base(0) && buno_expr_valid_base(20) && !buno_expr_valid_base(21));
+    CHECK(buno_expr_valid_base(0) && buno_expr_valid_base(20) &&
+          buno_expr_valid_base(35) && !buno_expr_valid_base(36));
     CHECK(buno_expr_valid_intensity(1) && buno_expr_valid_intensity(2) && buno_expr_valid_intensity(3));
     CHECK(!buno_expr_valid_intensity(0) && !buno_expr_valid_intensity(4));
-    CHECK(buno_expr_valid_modifier(0) && buno_expr_valid_modifier(1) && !buno_expr_valid_modifier(2));
+    CHECK(buno_expr_valid_modifier(0) && buno_expr_valid_modifier(1) &&
+          buno_expr_valid_modifier(4) && !buno_expr_valid_modifier(5));
 
     const buno_expr_params_t *love = buno_expr_get_params(BUNO_EXPR_BASE_LOVE);
     CHECK(love != NULL && love->eye_shape == BUNO_EYE_HEART);
@@ -176,7 +178,7 @@ int main(void) {
     CHECK(low.eye_h < mid.eye_h && mid.eye_h < high.eye_h);
     CHECK(low.mouth_w < mid.mouth_w && mid.mouth_w < high.mouth_w);
     CHECK(low.mouth_curve < mid.mouth_curve && mid.mouth_curve < high.mouth_curve);
-    CHECK(!buno_expr_resolve(21, 2, &out));
+    CHECK(!buno_expr_resolve(36, 2, &out));
     CHECK(!buno_expr_resolve(BUNO_EXPR_BASE_HAPPY, 0, &out));
     CHECK(!buno_expr_resolve(BUNO_EXPR_BASE_HAPPY, 4, &out));
     CHECK(!buno_expr_resolve(BUNO_EXPR_BASE_HAPPY, 2, NULL));

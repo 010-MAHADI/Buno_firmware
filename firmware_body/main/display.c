@@ -392,6 +392,24 @@ void buno_display_show_color_bars(void) {
     fb_flush();
 }
 
+/* Clean-room vector spiral used by DIZZY eyes and swirl accent. */
+static void draw_spiral_icon(int cx, int cy, int r, int thickness, uint16_t color) {
+    static const int16_t kPts[][2] = {
+        {0, -100}, {58, -80}, {94, -38}, {100, 15}, {73, 67}, {30, 94},
+        {-18, 100}, {-62, 79}, {-92, 40}, {-100, -8}, {-80, -52}, {-48, -72},
+        {-12, -66}, {12, -44}, {25, -18}, {18, 10}, {-2, 25}, {-22, 15},
+        {-25, -4}, {-12, -18}, {2, -14}, {10, -2}, {4, 8}, {-8, 5},
+    };
+    int count = (int)(sizeof(kPts) / sizeof(kPts[0]));
+    for (int i = 1; i < count; ++i) {
+        int x0 = cx + (kPts[i - 1][0] * r) / 100;
+        int y0 = cy + (kPts[i - 1][1] * r) / 100;
+        int x1 = cx + (kPts[i][0] * r) / 100;
+        int y1 = cy + (kPts[i][1] * r) / 100;
+        fb_stroke_line(x0, y0, x1, y1, thickness, color);
+    }
+}
+
 static void draw_eye(
     int cx, int cy, int side, const buno_expr_params_t *p,
     uint16_t eye_color, uint16_t highlight, bool blink_closed
@@ -455,6 +473,12 @@ static void draw_eye(
         case BUNO_EYE_SLEEP_ARC:
             fb_stroke_bezier(cx - w / 2, cy, cx, cy + h, cx + w / 2, cy, 9, eye_color);
             break;
+        case BUNO_EYE_SPIRAL: {
+            int r = (w < h ? w : h) / 2;
+            if (r < 10) r = 10;
+            draw_spiral_icon(cx, cy, r, 6, eye_color);
+            break;
+        }
         case BUNO_EYE_OVAL:
         default:
             fb_fill_ellipse(cx, cy, w / 2, h / 2, eye_color);
@@ -557,6 +581,15 @@ static void draw_mouth(const buno_expr_params_t *p, int mx, int my,
             fb_fill_ellipse(mx, my + 2, w / 2 - 5, h / 2 - 5, inner);
             fb_fill_ellipse(mx, my + h / 4, w / 5, h / 5, tongue);
             break;
+        case BUNO_MOUTH_YAWN: {
+            int ry = h / 2 + 4;
+            fb_fill_ellipse(mx, my, w / 2 + 2, ry, mouth_color);
+            if (w >= 16 && h >= 14) {
+                fb_fill_ellipse(mx, my, w / 2 - 3, ry - 3, inner);
+                fb_fill_ellipse(mx, my + ry / 3, w / 5, ry / 3, tongue);
+            }
+            break;
+        }
         case BUNO_MOUTH_FLAT:
         case BUNO_MOUTH_LINE:
         default:
@@ -647,6 +680,34 @@ static void draw_accents(const buno_expr_params_t *p, int shift_x, int shift_y,
     if (p->accent_flags & BUNO_ACCENT_TONGUE) {
         fb_fill_ellipse(128, MOUTH_Y + 8, 10, 8, pink);
     }
+
+    if (p->accent_flags & BUNO_ACCENT_SPIRAL) {
+        draw_spiral_icon(202, 48, 14, 5, yellow);
+        fb_fill_circle(52, 48, 4, yellow);
+    }
+
+    if (p->accent_flags & BUNO_ACCENT_BATTERY_LOW) {
+        int x = 178, y = 34, w = 34, h = 18;
+        uint16_t frame = rgb565_be(230, 80, 70);
+        uint16_t dark = rgb565_be(10, 12, 18);
+        fb_fill_round_rect(x, y, w, h, 4, frame);
+        fb_fill_round_rect(x + w, y + h / 2 - 4, 4, 8, 2, frame);
+        fb_fill_round_rect(x + 3, y + 3, w - 6, h - 6, 2, dark);
+        fb_fill_round_rect(x + 6, y + 6, 6, h - 12, 1, rgb565_be(255, 150, 50));
+    }
+
+    if (p->accent_flags & BUNO_ACCENT_BATTERY_CHARGE) {
+        int x = 176, y = 34, w = 38, h = 20;
+        uint16_t frame = rgb565_be(70, 225, 130);
+        uint16_t dark = rgb565_be(10, 12, 18);
+        fb_fill_round_rect(x, y, w, h, 4, frame);
+        fb_fill_round_rect(x + w, y + h / 2 - 4, 4, 8, 2, frame);
+        fb_fill_round_rect(x + 3, y + 3, w - 6, h - 6, 2, dark);
+        fb_fill_round_rect(x + 6, y + 6, (w - 12) * 2 / 3, h - 12, 1, frame);
+        fb_stroke_line(x + 18, y - 7, x + 13, y + 3, 4, yellow);
+        fb_stroke_line(x + 13, y + 3, x + 22, y + 3, 4, yellow);
+        fb_stroke_line(x + 22, y + 3, x + 17, y + 14, 4, yellow);
+    }
 }
 
 void buno_display_render_expression(
@@ -666,8 +727,8 @@ void buno_display_render_expression(
     }
 
     buno_expr_params_t p;
-    if (!buno_expr_resolve(expr_base, intensity, &p)) {
-        buno_expr_resolve(BUNO_EXPR_BASE_NEUTRAL, 2, &p);
+    if (!buno_expr_resolve_mod(expr_base, intensity, modifier, &p)) {
+        buno_expr_resolve_mod(BUNO_EXPR_BASE_NEUTRAL, 2, BUNO_EXPR_MODIFIER_NONE, &p);
     }
 
     uint8_t er = p.eye_r;

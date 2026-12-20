@@ -46,7 +46,7 @@ enums:
     UPSIDE_DOWN: 3
     FREE_FALL: 4
     SET_DOWN: 5
-  # M3 reflex SOUND_REQ IDs (synthesis/playback lands in M4; IDs append-only).
+  # M3 reflex + M4 expression/mood sound IDs (32 synthesized short chirps; IDs append-only).
   sound_id:
     HAPPY_CHIRP: 1
     PURR_LOVE: 2
@@ -55,6 +55,31 @@ enums:
     ANNOYED: 5
     RELIEVED: 6
     CURIOUS: 7
+    GREETING_CHIRP: 8
+    CURIOUS_UP: 9
+    CURIOUS_DOWN: 10
+    GIGGLE: 11
+    YAWN: 12
+    SLEEPY_SIGH: 13
+    WAKING_CHIRP: 14
+    DIZZY_WOBBLE: 15
+    LOW_BATTERY_BEEP: 16
+    CHARGING_HUM: 17
+    THINKING_TICK: 18
+    SURPRISED_POP: 19
+    SAD_TONE: 20
+    ANGRY_GROWL: 21
+    BASHFUL_PEEP: 22
+    BOUNCY_BOING: 23
+    CONTENT_PURR: 24
+    ALERT_BEEP: 25
+    OFFLINE_TONE: 26
+    EDGE_WARN: 27
+    OBSTACLE_HMM: 28
+    SHAKE_WARN: 29
+    LIFTED_PEEP: 30
+    SETDOWN_THUD: 31
+    NIGHT_LULLABY: 32
   power_warn_level:
     NOTICE_30: 1
     LOW_20: 2
@@ -67,7 +92,8 @@ enums:
     BACKWARD: 2
     LEFT: 3
     RIGHT: 4
-  # M2 mapped procedural expressions (21 bases). Keep IDs append-only.
+  # M4 mapped procedural expressions (36 bases x 3 intensities x 5 modifiers = 540).
+  # IDs are append-only; M2 bases 0..20 stay stable.
   expr_base:
     NEUTRAL: 0
     HAPPY: 1
@@ -90,9 +116,28 @@ enums:
     ANGRY: 18
     ALERT: 19
     OFFLINE: 20
+    EXCITED: 21
+    SHY: 22
+    CURIOUS: 23
+    SUSPICIOUS: 24
+    DISAPPOINTED: 25
+    WORRIED: 26
+    SCARED: 27
+    ANNOYED: 28
+    BORED: 29
+    YAWN: 30
+    ASLEEP: 31
+    WAKING: 32
+    DIZZY: 33
+    LOW_BATTERY: 34
+    CHARGING: 35
+  # M4 modifier layer (none / talking / tired / bouncy / bashful).
   expr_modifier:
     NONE: 0
     TALKING: 1
+    TIRED: 2
+    BOUNCY: 3
+    BASHFUL: 4
 
 messages:
   - id: 0x01
