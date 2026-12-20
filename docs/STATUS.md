@@ -1,7 +1,7 @@
 # Buno Project Status
 
-**Current Milestone:** `M3` (Sensors + Reflex — software complete at `0.4.0`; M1+M2+M3 hardware verification still pending)
-**Active Phase:** M3 coding started with Mahadi's go-ahead while M1+M2 hardware verification and G2 soak remain pending. M3 subtask 1 (ESP-B `sensors` drivers + pure math/tests, managed `pkolt/vl53l0x` v1.0.0) is CI green on `main` (commit `15a0649`, Actions run `50602838869`; docs update run `50603841027` green). M3 subtask 2 (ESP-B `reflex` FSM, reliable event outbox, link events/ACK/ENV, display override/auto-brightness) is CI green on `main` (commit `65dada1`, Actions run `50604749974`). M3 subtask 3 (ESP-A `touch_talk` TAP→`ToggleChatState`, cached sensor/event RX, `ENV_REQ`, `self.buno.get_sensors` MCP tool, host sims/tests) is CI green on `main` (commit `ddd6de1`, Actions run `50605744408`). M3 subtask 4 (version `0.4.0` + M3 hardware test report instructions) is CI green on `main` (commit `4c443a1`, Actions run `50614989384`: Host Tests + ESP-A build + ESP-B build success). No `v0.4.0` tag exists: release remains blocked on the M3 hardware report, M1+M2 verification, and G2 soak. G3 is not passed.
+**Current Milestone:** `M4` (expression/mood/sound software in progress at `0.5.0`; M1–M4 hardware verification and 2-hour soak pending)
+**Active Phase:** M0–M3 software has previously passed CI, but M1+M2+M3 hardware verification and G2 soak remain pending. M4 expression/clip/mood/sound integration is present locally; the full host suite passes (59 tests, 6 compiled C/C++ harnesses skipped at runtime by Windows App Control), and protocol/clip generation plus both protocol simulator self-tests pass. ESP-IDF build is unavailable because this PC has no `IDF_PATH`/`idf.py`; GitHub CI for the M4 changes is pending because they have not been pushed. The prior M4 body clip/parser CI failure was fixed locally in `8ac197a`; do not treat that fix or later local changes as CI green. No `v0.5.0` tag exists. G2 and G3 are not passed.
 **Last Updated:** 2026-12-20
 
 ## Gate Status (G1–G8)
@@ -9,7 +9,7 @@
 | Gate | Description | Status | Notes |
 |---|---|---|---|
 | G1 | ESP-A 4-mic capture + DOA ±30° | Pending (M7) | M0 uses 1 front mic (`GPIO 6`) first |
-| G2 | A↔B UART1 921,600 link soak + lip-sync | Started (M1+M2) | `HELLO`, 5 Hz `HEARTBEAT` + state hash, `PING/PONG`, `STATE_SYNC`, 1.5s safe state, `B_RESET`/`A_RESET`; M2 adds `EXPR_SET`/`GAZE_SET`/`BRIGHTNESS`/`SPEAKING_STATE` and 30 Hz `MOUTH_LEVEL` with 100 ms stale-drop |
+| G2 | A↔B UART1 921,600 link soak + lip-sync | Started; M4 soak pending | `HELLO`, 5 Hz `HEARTBEAT` + state hash, `PING/PONG`, `STATE_SYNC`, 1.5s safe state, `B_RESET`/`A_RESET`; M2 adds `EXPR_SET`/`GAZE_SET`/`BRIGHTNESS`/`SPEAKING_STATE` and 30 Hz `MOUTH_LEVEL` with 100 ms stale-drop; M4 mapped `CLIP_PLAY`/`SOUND_REQ` still needs hardware soak |
 | G3 | Bangla/English cloud server accuracy ≥85% | Pending (M5) | `server/render_config.py` + safe `.env`/override template ready and tested; live local Bangla+English E2E not run yet (blocked by no Docker/WSL2 + no real API keys) |
 | G4 | ESP-A concurrent workload 30 min | Pending (Phase 0a/M6) | — |
 | G5 | INA226 power budget measurement | Pending (M8) | — |
@@ -43,6 +43,54 @@
   - **M3 subtask 2 (Reflex + link events, ESP-B - CI Green, run `50604749974`, commit `65dada1`):** Added pure `reflex_logic.h/.c` 5 ms FSM and host harness `tools/tests/test_m3_reflex.py` (touch debounce, TAP/LONG/STROKE, lift/set-down/freefall/upside-down, shake annoyed/angry, edge debounce, obstacle hysteresis, auto brightness, override expiry). Added `reflex.h/.c` task (`GPIO16` touch, drop mask, cached IMU/ToF) driving local faces: tap Happy+chirp; long/stroke Love+purr; lifted Thinking + servo off; set-down Joy; freefall Shocked+startled+servo off; upside-down Confused+put-me-down sound; shake Angry 1/3; edge (partial drop loss, 2 samples/≤~10 ms) Surprised+servo off; obstacle ≤150 mm (clear >180 mm, 4 samples) Thinking+servo off; safe link-lost face Confused. Added `shared/protocol/protocol.yaml` append-only `sound_id` enum (`HAPPY_CHIRP=1`, `PURR_LOVE=2`, `PUT_ME_DOWN=3`, `STARTLED=4`, `ANNOYED=5`, `RELIEVED=6`, `CURIOUS=7`) + regenerated C/Python. Added pure `link_outbox.h/.c` (capacity 8, 16-byte payload, 3 retries every 150 ms with `ACK_REQ` then `ACK_REQ|IS_RETRY`, ACK/NACK removal, drop stats) and link APIs `EVT_TOUCH/MOTION/EDGE/OBSTACLE` (reliable), `SOUND_REQ` (fire-and-forget), `ACK/NACK`, `ENV_REQ` forced BMP280 read (15 ms) -> `ENV_DATA`, periodic `LIGHT` 1 s and `ENV_DATA` 2 s while connected (humidity `0xFFFF`), 200 ms heartbeat, outbox clear on safe state. Display task now applies local override > link-lost safe face > A state and BH1750 auto-brightness when `brightness_mode=auto`. CI run `50604749974`: `Host Tests, Protocol Sync & Secret Scan` success, `Build ESP-A (buno-mind)` success, `Build ESP-B (buno-body)` success. `[VERIFY]` hardware behavior: TTP223 active-high, drop polarity, calibrated IMU axis, touch/shake/edge/obstacle thresholds, and real UART ACK/retry timing; M1+M2/M3 hardware tests and G2 soak still pending.
   - **M3 subtask 3 (Touch-to-talk + sensor MCP, ESP-A - CI Green, run `50605744408`, commit `ddd6de1`):** Added `firmware_mind/main/buno/touch_talk.h/.cc`: `EVT_TOUCH` TAP toggles chat through thread-safe `Application::ToggleChatState()` (event-group bit); LONG/STROKE are petting/reflex gestures and ignored; 350 ms TAP debounce prevents repeated toggles from multi-tap strokes; pure `TouchKindTriggersTalk` / `TouchTalkDebounceAllows` helpers host-tested. Extended `firmware_mind/main/buno/link.h/.cc`: `SensorCache` protected by `sensor_mutex_`; RX handling for `EVT_TOUCH`, `EVT_MOTION`, `EVT_EDGE` (4-bit mask), `EVT_OBSTACLE`, `LIGHT`, `ENV_DATA`, `ACK`, `NACK`; auto-ACK for B reliable events remains; `RequestEnvironmentUpdate()` sends `ENV_REQ`; `GetSensorsJson()` returns cached BMP280 temp/pressure, humidity-unavailable flag (`0xFFFF`), BH1750 lux, latest touch/motion/edge/obstacle with ages, and ACK/NACK/event counters; `GetStatusJson()` adds `ack_rx`, `nack_rx`, `events_rx`; new MCP tool `self.buno.get_sensors` requests a fresh ENV read when connected and returns the cache JSON. Extended `tools/laptop_mind.py` (`build_env_req/ack/nack`, `MindSim` host model) and `tools/fake_body.py` (`build_ack/nack`, M3 event/light/env builders, `BodySim` ENV_REQ→ENV_DATA response and ACK/NACK counters); added `tools/tests/test_m3_host.py` (protocol/builders, MindSim auto-ACK/cache/debounce, BodySim ENV flow, C++ harness for real `touch_talk.h` helpers). No upstream XiaoZhi files modified (`docs/PATCHES.md` unchanged). `[VERIFY]`: real TTP223 touch gestures and 350 ms debounce UX, BMP280 forced-read latency/pressure, serial `ENV_REQ`/`ENV_DATA`/ACK timing and MCP sensor answers on physical boards; M1+M2 hardware verification and G2 soak unchanged/pending. Local: 52 host tests OK (6 Windows App Control skips for compiled harnesses), `laptop_mind` self-test 11 frames OK, `fake_body` self-test M3 OK, `gen_protocol --check` OK. CI run `50605744408`: Host Tests, ESP-A build, and ESP-B build success.
   - **M3 subtask 4 (Version `0.4.0` + M3 hardware test report, both - CI Green, run `50614989384`, commit `4c443a1`):** Bumped `firmware_body` `PROJECT_VER` and HELLO firmware version to `0.4.0` (`buno_link_init(0,4,0)` plus link defaults), and ESP-A `Link::Start` defaults/board boot to `0,4,0`. Added `docs/M3_HARDWARE_TEST.md` (preparation/safety, ESP-B sensor/reflex checklist, ESP-A touch-to-talk/MCP checklist, link ACK/retry/safe-state checks, `[VERIFY]` list, and report template) and version-wiring assertions in `tools/tests/test_m3_host.py`. CI run `50614989384`: Host Tests, ESP-A build, and ESP-B build success; release bundle skipped as expected for non-tag push. No `v0.4.0` tag yet: tag/release remains blocked on the M3 hardware report plus M1+M2 verification and G2 soak.
+
+- **M4 (local implementation; ESP-IDF build, CI, and hardware test pending):**
+  - ESP-B retains 36 expression bases × 3 intensities × 5 modifiers, 150 generated clips (144 expression variants plus 6 ambient clips), clip parser/timeline, and existing `MOUTH_LEVEL` lip-sync. `CLIP_PLAY` now causes ESP-B to send the clip's `sound_id` and intensity-derived volume in a fire-and-forget `SOUND_REQ`.
+  - ESP-A now handles and validates `SOUND_REQ`, synthesizes short effects locally, encodes them as Opus, and queues them through its audio playback service; no audio payload crosses UART1. `self.buno.set_expression` selects a mood-driven clip, `self.buno.play_clip` exposes the catalog, and `self.buno.get_mood` returns the five 0–100 mood values. Mood inputs are expression, touch, motion, and speech; values decay over elapsed time and influence clip selection with a per-expression cooldown. Person identity and wall-clock/time-of-day effects remain deferred.
+  - Sound ID catalog contains 34 append-only effects. Every expression base maps all four variants to one effect; the complete base/clip/sound mapping follows.
+
+| Expression base | Clip IDs (IDLE, REACT, EMPHASIS, SETTLE) | Sound ID | Effect |
+|---|---:|---:|---|
+| NEUTRAL | 1–4 | 8 | GREETING_CHIRP |
+| HAPPY | 5–8 | 1 | HAPPY_CHIRP |
+| JOY | 9–12 | 24 | CONTENT_PURR |
+| LAUGHING | 13–16 | 11 | GIGGLE |
+| LOVE | 17–20 | 2 | PURR_LOVE |
+| MISCHIEVOUS | 21–24 | 23 | BOUNCY_BOING |
+| EMBARRASSED | 25–28 | 22 | BASHFUL_PEEP |
+| SURPRISED | 29–32 | 19 | SURPRISED_POP |
+| SHOCKED | 33–36 | 33 | ELECTRIC_SHOCK |
+| THINKING | 37–40 | 18 | THINKING_TICK |
+| WINK | 41–44 | 9 | CURIOUS_UP |
+| SMUG | 45–48 | 6 | RELIEVED |
+| PROUD | 49–52 | 1 | HAPPY_CHIRP |
+| CONFUSED | 53–56 | 7 | CURIOUS |
+| LISTENING | 57–60 | 9 | CURIOUS_UP |
+| SAD | 61–64 | 20 | SAD_TONE |
+| CRYING | 65–68 | 34 | CRYING_WAIL |
+| SLEEPY | 69–72 | 13 | SLEEPY_SIGH |
+| ANGRY | 73–76 | 21 | ANGRY_GROWL |
+| ALERT | 77–80 | 25 | ALERT_BEEP |
+| OFFLINE | 81–84 | 26 | OFFLINE_TONE |
+| EXCITED | 85–88 | 23 | BOUNCY_BOING |
+| SHY | 89–92 | 22 | BASHFUL_PEEP |
+| CURIOUS | 93–96 | 7 | CURIOUS |
+| SUSPICIOUS | 97–100 | 18 | THINKING_TICK |
+| DISAPPOINTED | 101–104 | 20 | SAD_TONE |
+| WORRIED | 105–108 | 10 | CURIOUS_DOWN |
+| SCARED | 109–112 | 4 | STARTLED |
+| ANNOYED | 113–116 | 5 | ANNOYED |
+| BORED | 117–120 | 13 | SLEEPY_SIGH |
+| YAWN | 121–124 | 12 | YAWN |
+| ASLEEP | 125–128 | 32 | NIGHT_LULLABY |
+| WAKING | 129–132 | 14 | WAKING_CHIRP |
+| DIZZY | 133–136 | 15 | DIZZY_WOBBLE |
+| LOW_BATTERY | 137–140 | 16 | LOW_BATTERY_BEEP |
+| CHARGING | 141–144 | 17 | CHARGING_HUM |
+
+Ambient clips are also mapped: `145 AMBIENT_GLANCE_LEFT → 10 CURIOUS_DOWN`; `146 AMBIENT_GLANCE_RIGHT → 9 CURIOUS_UP`; `147 AMBIENT_BLINK → 1 HAPPY_CHIRP`; `148 AMBIENT_BREATHE → 24 CONTENT_PURR`; `149 AMBIENT_CURIOUS_GLANCE → 9 CURIOUS_UP`; `150 AMBIENT_CONTENT_SIGH → 6 RELIEVED`.
+
+Version wiring is set to `0.5.0`; there is no `v0.5.0` tag. The M4 hardware checklist/report is `docs/M4_HARDWARE_TEST.md`. Required 2-hour soak, speaker mapping, lip-sync, and hardware behavior are pending; no hardware-verification claim is made.
 
 - **Part 2 (Server config tooling — CI Green, run `50076003588`, commit `90735cbe`):**
   - Reworked `server/.env.example` (real-key placeholders, `BUNO_LLM=GeminiLLM` default / `OpenAILLM` GPT switch, model overrides, optional Groq key, EdgeTTS voice/pitch/rate/volume starting defaults) and `server/config/.config.yaml.example` into a safe `${VAR}` template matching upstream `xiaozhi-esp32-server` schema: `OpenaiASR` (Whisper, never SenseVoice/FunASR) + optional `GroqASR`, `GeminiLLM` (type `gemini`, default) / `OpenAILLM` (type `openai`), `GeminiVLLM` (cloud vision), `SileroVAD`, `EdgeTTS`, `nomem`, `function_call`, Buno prompt, `ws://${PC_LAN_IP}:8000/xiaozhi/v1/`, `timezone_offset: +6`.
@@ -102,6 +150,8 @@ Record approved phrases dry and clearly, with consistent loudness and no added r
 
 1. Benchmark M1+M2 hardware when ready (display + UART link only needs the two ESP32-S3 boards; mics/speaker still pending).
 2. M3 hardware test: use `docs/M3_HARDWARE_TEST.md`, record the report, and fix any polarity/threshold/timing issue found. Keep `v0.4.0` untagged until PASS plus M1+M2/G2 closure.
-3. Part 2 live E2E (Mahadi): preserve any existing `server/.env`; only copy `.env.example` if `.env` does not exist, then merge missing voice settings without replacing secrets. If Smart App Control blocks native Gemini gRPC, keep `BUNO_LLM=GeminiOpenAILLM` for Google's REST endpoint. Start the voice service, verify the WebSocket `ws://192.168.1.102:8000/xiaozhi/v1/`, and test Bangla + English via PC/phone mic/speaker. Record latency/errors and switch `BUNO_LLM=OpenAILLM` only if GPT should be tested after REST Gemini verification.
-4. Part 4: Mahadi listens to all six files in `docs/voice_samples/clone_test/`. Do not lock either voice. GPT-SoVITS is not a bilingual fallback while Bengali is unsupported; any different model or additional reference recordings require Mahadi's approval and must use only the approved voice identity.
-5. Once the voice is approved, add the chosen main-voice recordings to the M10 offline phrase bank; wake word, expressions, touch, and reflex must continue with Wi-Fi off.
+3. Run the full host suite and generated-file checks on the final M4 commits, then push and confirm CI host tests plus both firmware builds. Do not report CI green before those Actions complete.
+4. After a green CI artifact is available, follow `docs/M4_HARDWARE_TEST.md`, complete the 2-hour soak, and attach the filled report. Keep `v0.5.0` untagged until M4 and earlier hardware gates are passed.
+5. Part 2 live E2E (Mahadi): preserve any existing `server/.env`; only copy `.env.example` if `.env` does not exist, then merge missing voice settings without replacing secrets. If Smart App Control blocks native Gemini gRPC, keep `BUNO_LLM=GeminiOpenAILLM` for Google's REST endpoint. Start the voice service, verify the WebSocket `ws://192.168.1.102:8000/xiaozhi/v1/`, and test Bangla + English via PC/phone mic/speaker. Record latency/errors and switch `BUNO_LLM=OpenAILLM` only if GPT should be tested after REST Gemini verification.
+6. Part 4: Mahadi listens to all six files in `docs/voice_samples/clone_test/`. Do not lock either voice. GPT-SoVITS is not a bilingual fallback while Bengali is unsupported; any different model or additional reference recordings require Mahadi's approval and must use only the approved voice identity.
+7. Once the voice is approved, add the chosen main-voice recordings to the M10 offline phrase bank; wake word, expressions, touch, and reflex must continue with Wi-Fi off.

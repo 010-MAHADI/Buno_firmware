@@ -46,7 +46,7 @@ enums:
     UPSIDE_DOWN: 3
     FREE_FALL: 4
     SET_DOWN: 5
-  # M3 reflex + M4 expression/mood sound IDs (32 synthesized short chirps; IDs append-only).
+  # M3 reflex + M4 expression/mood sound IDs (34 synthesized effects; IDs append-only).
   sound_id:
     HAPPY_CHIRP: 1
     PURR_LOVE: 2

@@ -65,7 +65,7 @@ public:
     Link(const Link&) = delete;
     Link& operator=(const Link&) = delete;
 
-    void Start(uint8_t fw_major = 0, uint8_t fw_minor = 4, uint8_t fw_patch = 0);
+    void Start(uint8_t fw_major = 0, uint8_t fw_minor = 5, uint8_t fw_patch = 0);
     void RegisterMcpTools();
 
     bool IsConnected() const { return connected_; }
@@ -74,6 +74,7 @@ public:
     bool IsSpeaking() const;
 
     void SetExpression(uint8_t base, uint8_t intensity = 2, uint8_t modifier = 0, uint16_t hold_ms = 0);
+    bool PlayClip(uint16_t clip_id, bool loop = false, uint8_t intensity = 2);
     void SetGaze(int8_t x, int8_t y, uint8_t speed = 50);
     void SetBrightness(uint8_t auto_mode, uint8_t value);
     void SetSpeaking(bool speaking);
@@ -85,6 +86,7 @@ public:
     std::string GetStatusJson() const;
     /* Cached BMP280/BH1750/event telemetry as a JSON object. */
     std::string GetSensorsJson() const;
+    std::string GetMoodJson();
 
 private:
     Link() = default;
@@ -118,7 +120,7 @@ private:
     uint8_t rx_payload_buf_[BUNO_PROTO_MAX_PAYLOAD]{};
 
     uint8_t fw_major_ = 0;
-    uint8_t fw_minor_ = 4;
+    uint8_t fw_minor_ = 5;
     uint8_t fw_patch_ = 0;
 
     uint16_t tx_seq_ = 1;

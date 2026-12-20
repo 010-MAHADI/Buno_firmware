@@ -11,6 +11,9 @@
 
 #include "boards/buno-mind/config.h"
 #include "mcp_server.h"
+#include "mood.h"
+#include "sound_player.h"
+#include "sound_synth.h"
 #include "touch_talk.h"
 
 namespace buno {
@@ -48,6 +51,10 @@ void Link::Start(uint8_t fw_major, uint8_t fw_minor, uint8_t fw_patch) {
     ESP_LOGI(kTag, "UART1 link ready (%d baud, TX=GPIO%d, RX=GPIO%d)",
              BUNO_LINK_BAUD, BUNO_LINK_TX_GPIO, BUNO_LINK_RX_GPIO);
 
+    if (!SoundPlayer::GetInstance().Start()) {
+        ESP_LOGE(kTag, "Sound effects unavailable; UART expression control continues");
+    }
+
     xTaskCreatePinnedToCore(
         [](void* arg) { static_cast<Link*>(arg)->RxTask(); },
         "buno_link_rx", 4096, this, 5, nullptr, 0);
@@ -81,7 +88,10 @@ void Link::RegisterMcpTools() {
         "Set Buno's procedural expression on ESP-B. base: 0=neutral,1=happy,2=joy,3=laughing,"
         "4=love,5=mischievous,6=embarrassed,7=surprised,8=shocked,9=thinking,10=wink,"
         "11=smug,12=proud,13=confused,14=listening,15=sad,16=crying,17=sleepy,18=angry,"
-        "19=alert,20=offline. intensity: 1=low,2=mid,3=high. modifier: 0=none,1=talking.",
+        "19=alert,20=offline,21=excited,22=shy,23=curious,24=suspicious,25=disappointed,"
+        "26=worried,27=scared,28=annoyed,29=bored,30=yawn,31=asleep,32=waking,33=dizzy,"
+        "34=low_battery,35=charging. intensity: 1=low,2=mid,3=high. modifier: 0=none,"
+        "1=talking,2=tired,3=bouncy,4=bashful. Expression changes play a mapped clip and sound.",
         PropertyList({
             Property("base", kPropertyTypeInteger, 0, BUNO_EXPR_BASE_COUNT - 1),
             Property("intensity", kPropertyTypeInteger, 2, 1, 3),
@@ -96,6 +106,30 @@ void Link::RegisterMcpTools() {
             SetExpression(static_cast<uint8_t>(base), static_cast<uint8_t>(intensity),
                           static_cast<uint8_t>(modifier), static_cast<uint16_t>(hold_ms));
             return true;
+        });
+
+    mcp.AddTool(
+        "self.buno.play_clip",
+        "Play one of the 150 procedural expression clips on ESP-B; each clip requests its mapped "
+        "sound effect from ESP-A. clip_id: 1-144 expression variants, 145-150 ambient clips.",
+        PropertyList({
+            Property("clip_id", kPropertyTypeInteger, 1, 1, 150),
+            Property("loop", kPropertyTypeInteger, 0, 0, 1),
+            Property("intensity", kPropertyTypeInteger, 2, 1, 3),
+        }),
+        [this](const PropertyList& props) -> ToolResult {
+            return PlayClip(
+                static_cast<uint16_t>(props["clip_id"].value<int>()),
+                props["loop"].value<int>() != 0,
+                static_cast<uint8_t>(props["intensity"].value<int>()));
+        });
+
+    mcp.AddTool(
+        "self.buno.get_mood",
+        "Get the ESP-A mood engine v1 values (valence, arousal, energy, social, curiosity; 0-100).",
+        PropertyList(),
+        [this](const PropertyList&) -> ToolResult {
+            return GetMoodJson();
         });
 
     mcp.AddTool(
@@ -227,6 +261,14 @@ void Link::SendStateSync() {
 }
 
 void Link::SetExpression(uint8_t base, uint8_t intensity, uint8_t modifier, uint16_t hold_ms) {
+    if (base >= BUNO_EXPR_BASE_COUNT || intensity < 1u || intensity > 3u ||
+        modifier >= BUNO_EXPR_MODIFIER_COUNT) {
+        ESP_LOGW(kTag, "Rejecting invalid expression base=%u intensity=%u modifier=%u",
+                 static_cast<unsigned>(base), static_cast<unsigned>(intensity),
+                 static_cast<unsigned>(modifier));
+        return;
+    }
+    MoodEngine::GetInstance().ObserveExpression(base, UptimeMs());
     {
         std::lock_guard<std::mutex> lock(state_mutex_);
         desired_.expr_base = base;
@@ -240,6 +282,27 @@ void Link::SetExpression(uint8_t base, uint8_t intensity, uint8_t modifier, uint
         .hold_ms = hold_ms,
     };
     SendFrame(BUNO_MSG_EXPR_SET, 0, &msg, sizeof(msg));
+
+    const uint16_t clip_id = MoodEngine::GetInstance().SelectClipId(base, UptimeMs());
+    if (clip_id != 0u) {
+        PlayClip(clip_id, false, intensity);
+    }
+}
+
+bool Link::PlayClip(uint16_t clip_id, bool loop, uint8_t intensity) {
+    if (clip_id == 0u || clip_id > 150u || intensity < 1u || intensity > 3u) {
+        ESP_LOGW(kTag, "Rejecting invalid clip id=%u loop=%u intensity=%u",
+                 static_cast<unsigned>(clip_id), loop ? 1u : 0u,
+                 static_cast<unsigned>(intensity));
+        return false;
+    }
+    buno_msg_clip_play_t msg = {
+        .clip_id = clip_id,
+        .loop = loop ? 1u : 0u,
+        .intensity = intensity,
+    };
+    SendFrame(BUNO_MSG_CLIP_PLAY, 0, &msg, sizeof(msg));
+    return true;
 }
 
 void Link::SetGaze(int8_t x, int8_t y, uint8_t speed) {
@@ -402,6 +465,20 @@ std::string Link::GetSensorsJson() const {
     return std::string(buf);
 }
 
+std::string Link::GetMoodJson() {
+    const MoodState mood = MoodEngine::GetInstance().Snapshot(UptimeMs());
+    char buf[128];
+    std::snprintf(buf, sizeof(buf),
+                  "{\"valence\":%u,\"arousal\":%u,\"energy\":%u,"
+                  "\"social\":%u,\"curiosity\":%u}",
+                  static_cast<unsigned>(mood.valence),
+                  static_cast<unsigned>(mood.arousal),
+                  static_cast<unsigned>(mood.energy),
+                  static_cast<unsigned>(mood.social),
+                  static_cast<unsigned>(mood.curiosity));
+    return std::string(buf);
+}
+
 void Link::HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload) {
     last_rx_ms_ = static_cast<int64_t>(UptimeMs());
     rx_frames_++;
@@ -486,6 +563,7 @@ void Link::HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload) {
                         sensors_.events_rx++;
                     }
                     ESP_LOGI(kTag, "EVT_TOUCH kind=%u", static_cast<unsigned>(evt.kind));
+                    MoodEngine::GetInstance().ObserveTouch(evt.kind, now);
                     TouchTalk::GetInstance().OnTouchEvent(evt.kind);
                 } else {
                     ESP_LOGW(kTag, "EVT_TOUCH invalid kind=%u", static_cast<unsigned>(evt.kind));
@@ -510,6 +588,7 @@ void Link::HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload) {
                     }
                     ESP_LOGI(kTag, "EVT_MOTION kind=%u param=%u",
                              static_cast<unsigned>(evt.kind), static_cast<unsigned>(evt.param));
+                    MoodEngine::GetInstance().ObserveMotion(evt.kind, now);
                 } else {
                     ESP_LOGW(kTag, "EVT_MOTION invalid kind=%u", static_cast<unsigned>(evt.kind));
                 }
@@ -610,6 +689,24 @@ void Link::HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload) {
             }
             break;
 
+        case BUNO_MSG_SOUND_REQ:
+            if (hdr.len == sizeof(buno_msg_sound_req_t)) {
+                buno_msg_sound_req_t sound{};
+                std::memcpy(&sound, payload, sizeof(sound));
+                if (!SoundIdIsValid(sound.sound_id) || sound.volume > 100u) {
+                    ESP_LOGW(kTag, "Ignoring invalid SOUND_REQ id=%u volume=%u",
+                             static_cast<unsigned>(sound.sound_id),
+                             static_cast<unsigned>(sound.volume));
+                } else if (!SoundPlayer::GetInstance().Enqueue(sound.sound_id, sound.volume)) {
+                    ESP_LOGW(kTag, "Could not queue SOUND_REQ id=%u",
+                             static_cast<unsigned>(sound.sound_id));
+                }
+            } else {
+                ESP_LOGW(kTag, "Ignoring malformed SOUND_REQ length=%u",
+                         static_cast<unsigned>(hdr.len));
+            }
+            break;
+
         default:
             break;
     }
@@ -686,6 +783,7 @@ void Link::TxTask() {
         /* 5 Hz heartbeat. */
         if (ticks % hb_ticks == 0u) {
             SendHeartbeat();
+            MoodEngine::GetInstance().Tick(now_ms);
         }
 
         /* Level-triggered desired state repeat at 1 Hz (Sync Rule 2). */

@@ -18,6 +18,7 @@ from buno_protocol import (
     PROTO_VERSION_MAJOR,
     PROTO_VERSION_MINOR,
     Role,
+    SoundId,
     TouchKind,
     pack_payload,
     unpack_payload,
@@ -46,6 +47,13 @@ def build_heartbeat(seq: int, uptime_ms: int, state: int = 1, state_hash: int = 
 def build_expr_set(seq: int, base: int, intensity: int = 1, modifier: int = 0, hold_ms: int = 2000) -> bytes:
     payload = pack_payload(MsgId.EXPR_SET, base, intensity, modifier, hold_ms)
     return Frame(MsgId.EXPR_SET, 0, seq, payload).encode()
+
+
+def build_clip_play(seq: int, clip_id: int, loop: int = 0, intensity: int = 2) -> bytes:
+    return Frame(
+        MsgId.CLIP_PLAY, 0, seq,
+        pack_payload(MsgId.CLIP_PLAY, clip_id, loop, intensity),
+    ).encode()
 
 
 def build_gaze_set(seq: int, x: int, y: int, speed: int = 50) -> bytes:
@@ -84,7 +92,7 @@ TOUCH_TALK_DEBOUNCE_MS = 350
 
 
 class MindSim:
-    """Host model of ESP-A M3 RX cache, touch-to-talk debounce, and ACK/ENV_REQ.
+    """Host model of ESP-A M3/M4 RX cache, touch-to-talk, and sound requests.
 
     Mirrors firmware_mind/main/buno/link.cc + touch_talk.h for protocol-level
     host tests without ESP hardware. ``handle_frame`` returns encoded replies
@@ -123,6 +131,7 @@ class MindSim:
 
         self.touch_toggles = 0
         self.last_toggle_ms: int | None = None
+        self.sound_requests: list[tuple[int, int]] = []
 
     def _next_seq(self) -> int:
         seq = self._tx_seq
@@ -202,6 +211,13 @@ class MindSim:
             self.ack_rx += 1
         elif msg == MsgId.NACK:
             self.nack_rx += 1
+        elif msg == MsgId.SOUND_REQ:
+            sound_id = fields["sound_id"]
+            volume = fields["volume"]
+            if not 1 <= sound_id <= SoundId.COUNT or not 0 <= volume <= 100:
+                self.rejected += 1
+                return replies
+            self.sound_requests.append((sound_id, volume))
         return replies
 
     def sensors_dict(self, now_ms: int) -> dict[str, object]:

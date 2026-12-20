@@ -38,7 +38,7 @@ static buno_lipsync_t s_lipsync;
 static buno_clip_play_state_t s_clip;
 
 static uint8_t s_fw_major = 0;
-static uint8_t s_fw_minor = 4;
+static uint8_t s_fw_minor = 5;
 static uint8_t s_fw_patch = 0;
 
 static uint16_t s_tx_seq = 1;

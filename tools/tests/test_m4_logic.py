@@ -1,4 +1,6 @@
+import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -8,6 +10,12 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 MIND_BUNO = ROOT / "firmware_mind" / "main" / "buno"
 BODY_MAIN = ROOT / "firmware_body" / "main"
+CLIP_JSON = BODY_MAIN / "buno_clips.json"
+STATUS_MD = ROOT / "docs" / "STATUS.md"
+sys.path.insert(0, str(ROOT / "tools"))
+import buno_protocol as proto  # noqa: E402
+import fake_body  # noqa: E402
+import laptop_mind  # noqa: E402
 
 
 def _build_and_run(compiler: str, sources: list[pathlib.Path], includes: list[pathlib.Path],
@@ -216,6 +224,93 @@ int main(void) {
 }
 """
 
+MOOD_M4_HARNESS = r"""
+#include <stdio.h>
+#include "mood.h"
+#include "protocol_gen.h"
+
+static int fails = 0;
+#define CHECK(cond) do { \
+    if (!(cond)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); fails++; } \
+} while (0)
+
+int main(void) {
+    buno::MoodEngine mood;
+    buno::MoodState state = mood.Snapshot(1000);
+    CHECK(state.valence == 50 && state.arousal == 35 && state.energy == 75);
+    mood.ObserveExpression(BUNO_EXPR_BASE_CRYING, 1100);
+    state = mood.Snapshot(1100);
+    CHECK(state.valence < 50 && state.arousal > 35);
+    mood.ObserveTouch(BUNO_TOUCH_KIND_STROKE, 1200);
+    state = mood.Snapshot(1200);
+    CHECK(state.social > 35 && state.valence > 40);
+
+    uint16_t first = mood.SelectClipId(BUNO_EXPR_BASE_HAPPY, 1300);
+    uint16_t second = mood.SelectClipId(BUNO_EXPR_BASE_HAPPY, 1400);
+    CHECK(first >= 6 && first <= 7);
+    CHECK(second >= 6 && second <= 7);
+    CHECK(first != second);
+    CHECK(mood.SelectClipId(BUNO_EXPR_BASE_COUNT, 1500) == 0);
+
+    mood.ObserveExpression(BUNO_EXPR_BASE_CRYING, 1500);
+    const uint8_t before_decay = mood.Snapshot(1500).valence;
+    state = mood.Snapshot(200000);
+    CHECK(state.valence > before_decay && state.valence <= 50);
+    CHECK(state.social < 53);
+    return fails ? 1 : 0;
+}
+"""
+
+SOUND_M4_HARNESS = r"""
+#include <stdio.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include "protocol_gen.h"
+#include "sound_synth.h"
+
+static int fails = 0;
+#define CHECK(cond) do { \
+    if (!(cond)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); fails++; } \
+} while (0)
+
+static uint32_t hash_samples(const int16_t *samples, size_t count) {
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < count; ++i) {
+        hash = (hash ^ (uint16_t)samples[i]) * 16777619u;
+    }
+    return hash;
+}
+
+int main(void) {
+    int16_t frame[320];
+    for (uint16_t id = 1; id <= BUNO_SOUND_ID_COUNT; ++id) {
+        CHECK(buno::SoundIdIsValid(id));
+        const uint32_t samples = buno::SoundDurationSamples(id, 16000);
+        CHECK(samples > 0 && samples <= 8000);
+        CHECK(buno::RenderSoundFrame(id, 80, 16000, 0, frame, 320));
+        int peak = 0;
+        for (size_t i = 0; i < 320; ++i) {
+            int sample = frame[i] < 0 ? -frame[i] : frame[i];
+            if (sample > peak) peak = sample;
+        }
+        CHECK(peak > 0 && peak <= 5600);
+    }
+    CHECK(!buno::SoundIdIsValid(0));
+    CHECK(!buno::SoundIdIsValid(BUNO_SOUND_ID_COUNT + 1));
+    CHECK(!buno::RenderSoundFrame(1, 101, 16000, 0, frame, 320));
+
+    int16_t giggle[320], cry[320], shock[320];
+    CHECK(buno::RenderSoundFrame(BUNO_SOUND_ID_GIGGLE, 80, 16000, 0, giggle, 320));
+    CHECK(buno::RenderSoundFrame(BUNO_SOUND_ID_CRYING_WAIL, 80, 16000, 0, cry, 320));
+    CHECK(buno::RenderSoundFrame(BUNO_SOUND_ID_ELECTRIC_SHOCK, 80, 16000, 0, shock, 320));
+    CHECK(hash_samples(giggle, 320) != hash_samples(cry, 320));
+    CHECK(hash_samples(cry, 320) != hash_samples(shock, 320));
+    CHECK(buno::RenderSoundFrame(1, 100, 16000, 9000, frame, 320));
+    for (int16_t sample : frame) CHECK(sample == 0);
+    return fails ? 1 : 0;
+}
+"""
+
 
 class M4LogicTests(unittest.TestCase):
     def test_expression_36x3x5_and_modifiers(self) -> None:
@@ -244,6 +339,102 @@ class M4LogicTests(unittest.TestCase):
             [BODY_MAIN],
             "clips_m4_harness.c",
             CLIPS_M4_HARNESS,
+        )
+
+    def test_150_clip_json_sound_mappings(self) -> None:
+        catalog = json.loads(CLIP_JSON.read_text(encoding="utf-8"))
+        clips = catalog["clips"]
+        status = STATUS_MD.read_text(encoding="utf-8")
+        self.assertEqual(catalog["count"], 150)
+        self.assertEqual([clip["id"] for clip in clips], list(range(1, 151)))
+        self.assertTrue(all(1 <= clip["sound_id"] <= 34 for clip in clips))
+        for base in range(36):
+            ids = [clip["sound_id"] for clip in clips[base * 4 : base * 4 + 4]]
+            self.assertEqual(len(set(ids)), 1)
+        self.assertEqual(clips[3 * 4 + 1]["sound_id"], 11)  # LAUGHING -> GIGGLE
+        self.assertEqual(clips[16 * 4 + 1]["sound_id"], 34)  # CRYING -> CRYING_WAIL
+        self.assertEqual(clips[8 * 4 + 1]["sound_id"], 33)  # SHOCKED -> ELECTRIC_SHOCK
+        rows = re.findall(
+            r"^\| ([A-Z_]+) \| (\d+)–(\d+) \| (\d+) \| ([A-Z_]+) \|$",
+            status,
+            re.MULTILINE,
+        )
+        self.assertEqual(len(rows), 36)
+        sound_names = {
+            value: name
+            for name, value in vars(proto.SoundId).items()
+            if name.isupper() and isinstance(value, int) and name != "COUNT"
+        }
+        for base, first_id, last_id, sound_id, effect in rows:
+            for clip_id in range(int(first_id), int(last_id) + 1):
+                clip = clips[clip_id - 1]
+                self.assertTrue(clip["name"].startswith(f"{base}_"))
+                self.assertEqual(clip["sound_id"], int(sound_id), clip["name"])
+            self.assertEqual(sound_names[int(sound_id)], effect)
+        ambient_rows = re.findall(
+            r"`(14[5-9]|150) (AMBIENT_[A-Z_]+) → (\d+) ([A-Z_]+)`",
+            status,
+        )
+        self.assertEqual(len(ambient_rows), 6)
+        for clip_id, name, sound_id, effect in ambient_rows:
+            clip = clips[int(clip_id) - 1]
+            self.assertEqual((clip["name"], clip["sound_id"]),
+                             (name, int(sound_id)))
+            self.assertEqual(sound_names[int(sound_id)], effect)
+
+    def test_clip_play_routes_mapped_sound_req_to_mind(self) -> None:
+        body = fake_body.BodySim()
+        mind = laptop_mind.MindSim()
+        clip_frame = proto.Frame.decode(
+            laptop_mind.build_clip_play(1, 66, loop=0, intensity=3)[:-1]
+        )
+        self.assertTrue(body.handle_frame(clip_frame, 0))
+        sound_frames = body.take_pending()
+        self.assertEqual(len(sound_frames), 1)
+        sound = sound_frames[0]
+        self.assertEqual(sound.msg_type, proto.MsgId.SOUND_REQ)
+        replies = mind.handle_frame(sound, 10)
+        self.assertEqual(replies, [])
+        self.assertEqual(mind.sound_requests, [(proto.SoundId.CRYING_WAIL, 75)])
+
+        invalid_sound = proto.Frame(
+            proto.MsgId.SOUND_REQ,
+            0,
+            2,
+            proto.pack_payload(proto.MsgId.SOUND_REQ, proto.SoundId.COUNT + 1, 101),
+        )
+        self.assertEqual(mind.handle_frame(invalid_sound, 15), [])
+        self.assertEqual(mind.sound_requests, [(proto.SoundId.CRYING_WAIL, 75)])
+        self.assertEqual(mind.rejected, 1)
+
+        invalid_clip = proto.Frame.decode(
+            laptop_mind.build_clip_play(2, 151, loop=0, intensity=2)[:-1]
+        )
+        self.assertFalse(body.handle_frame(invalid_clip, 20))
+        self.assertEqual(body.take_pending(), [])
+
+    def test_mood_engine_real_source(self) -> None:
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ not available")
+        _build_and_run(
+            cxx,
+            [MIND_BUNO / "mood.cc"],
+            [MIND_BUNO],
+            "mood_m4_harness.cpp",
+            MOOD_M4_HARNESS,
+        )
+
+    def test_sound_synthesis_real_source(self) -> None:
+        cxx = shutil.which("g++")
+        if not cxx:
+            self.skipTest("g++ not available")
+        _build_and_run(
+            cxx,
+            [MIND_BUNO / "sound_synth.cc"],
+            [MIND_BUNO],
+            "sound_m4_harness.cpp",
+            SOUND_M4_HARNESS,
         )
 
 

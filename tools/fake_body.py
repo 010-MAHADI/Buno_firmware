@@ -4,6 +4,8 @@
 from __future__ import annotations
 
 import argparse
+import json
+from pathlib import Path
 import sys
 import time
 from buno_protocol import (
@@ -19,11 +21,23 @@ from buno_protocol import (
     PROTO_VERSION_MAJOR,
     PROTO_VERSION_MINOR,
     Role,
+    SoundId,
     ServoPowerMode,
     TouchKind,
     pack_payload,
     unpack_payload,
 )
+
+_CLIP_CATALOG_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "firmware_body"
+    / "main"
+    / "buno_clips.json"
+)
+_CLIP_SOUND_IDS = {
+    clip["id"]: clip["sound_id"]
+    for clip in json.loads(_CLIP_CATALOG_PATH.read_text(encoding="utf-8"))["clips"]
+}
 
 
 def build_hello(seq: int) -> bytes:
@@ -51,6 +65,13 @@ def build_ack(seq: int, ack_seq: int, code: int = 0) -> bytes:
 
 def build_nack(seq: int, nack_seq: int, code: int = 0) -> bytes:
     return Frame(MsgId.NACK, 0, seq, pack_payload(MsgId.NACK, nack_seq & 0xFFFF, code & 0xFF)).encode()
+
+
+def build_sound_req(seq: int, sound_id: int, volume: int) -> bytes:
+    return Frame(
+        MsgId.SOUND_REQ, 0, seq,
+        pack_payload(MsgId.SOUND_REQ, sound_id, volume),
+    ).encode()
 
 
 def build_evt_touch(seq: int, kind: int, reliable: bool = True) -> bytes:
@@ -97,7 +118,7 @@ def _clamp(value: int, lo: int, hi: int) -> int:
 
 
 class BodySim:
-    """Minimal host model of ESP-B M2 state, validation and lip-sync aging."""
+    """Host model of ESP-B M2–M4 state, clips, mapped sounds, and lip-sync aging."""
 
     def __init__(self) -> None:
         self.connected = False
@@ -221,6 +242,23 @@ class BodySim:
             self.state["speaking"] = speaking
             if fields["servo_power"] < ServoPowerMode.COUNT:
                 self.state["servo_power"] = fields["servo_power"]
+        elif msg == MsgId.CLIP_PLAY:
+            sound_id = _CLIP_SOUND_IDS.get(fields["clip_id"])
+            if (
+                sound_id is None
+                or fields["loop"] not in (0, 1)
+                or not 1 <= fields["intensity"] <= 3
+            ):
+                self.rejected += 1
+                return False
+            self.pending_frames.append(
+                Frame(
+                    MsgId.SOUND_REQ,
+                    0,
+                    self._next_seq(),
+                    pack_payload(MsgId.SOUND_REQ, sound_id, fields["intensity"] * 25),
+                )
+            )
         elif msg == MsgId.ENV_REQ:
             self.env_req_count += 1
             self.env_req_flags = fields["req_flags"]
@@ -385,7 +423,16 @@ def main() -> int:
             assert decoded.msg_type == expected_type
             if expected_type in (MsgId.EVT_TOUCH, MsgId.EVT_MOTION, MsgId.EVT_EDGE, MsgId.EVT_OBSTACLE):
                 assert decoded.flags & FLAG_ACK_REQ
-        print("fake_body self-test OK (packets + M2 state/lip-sync + M3 env/events).")
+        # M4: an expression clip produces a SOUND_REQ with the catalog mapping.
+        feed.now_ms = 3000
+        assert feed(MsgId.CLIP_PLAY, 66, 0, 3)
+        pending = sim.take_pending()
+        assert len(pending) == 1 and pending[0].msg_type == MsgId.SOUND_REQ
+        sound_fields, _ = unpack_payload(pending[0].msg_type, pending[0].payload)
+        assert sound_fields["sound_id"] == SoundId.CRYING_WAIL
+        assert sound_fields["volume"] == 75
+
+        print("fake_body self-test OK (M2-M4 state, clips, and sound requests).")
         return 0
 
     return run_body_serial(args.port, args.baud)

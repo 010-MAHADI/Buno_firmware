@@ -40,7 +40,7 @@ void buno_link_send_evt_touch(uint8_t kind);
 void buno_link_send_evt_motion(uint8_t kind, uint8_t param);
 void buno_link_send_evt_edge(uint8_t sensor_mask);
 void buno_link_send_evt_obstacle(uint16_t distance_mm);
-/* Fire-and-forget sound request (synthesis/playback arrives in M4). */
+/* Fire-and-forget sound request; ESP-A synthesizes and plays it locally. */
 void buno_link_send_sound_req(uint16_t sound_id, uint8_t volume);
 
 #ifdef __cplusplus

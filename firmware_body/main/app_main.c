@@ -163,7 +163,7 @@ void app_main(void) {
     } else {
         ESP_LOGE(TAG, "Clip catalog parse failed; CLIP_PLAY disabled");
     }
-    buno_link_init(0, 4, 0);
+    buno_link_init(0, 5, 0);
     buno_reflex_init();
 
     xTaskCreatePinnedToCore(display_task, "buno_display", 4096, NULL, 4, NULL, 1);

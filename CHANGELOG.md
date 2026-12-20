@@ -2,6 +2,21 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Milestone M4: Expression, Mood, Clips, Sound, and Lip-Sync (2026-12-20)
+
+### Added & Changed
+- Completed the M4 ESP-B integration: 36 expression bases × 3 intensities × 5 modifiers, 150 generated timeline clips, and clip-triggered `SOUND_REQ` using each clip's mapped sound and intensity-based volume. ESP-B continues to use the existing `MOUTH_LEVEL` lip-sync path.
+- Added ESP-A mood v1 with bounded valence/arousal/energy/social/curiosity, expression/touch/motion/speech inputs, elapsed-time decay, weighted clip variation, and a per-expression cooldown. Added `self.buno.get_mood` and `self.buno.play_clip`; `self.buno.set_expression` selects a mood-driven clip.
+- Added ESP-A procedural effect synthesis and a FreeRTOS sound worker that Opus-encodes locally generated PCM and queues it into the existing speaker playback service. UART carries only the `SOUND_REQ` ID/volume, never audio.
+- Extended `tools/fake_body.py` and `tools/laptop_mind.py` to model `CLIP_PLAY` → mapped `SOUND_REQ`, including invalid clip/sound rejection.
+- Added the full 36-expression/150-clip sound mapping table to `docs/STATUS.md`, including the six ambient clips; added `docs/M4_HARDWARE_TEST.md` with the two-hour soak and test-report template.
+- Bumped both firmware HELLO/build versions to `0.5.0`. No `v0.5.0` tag was created.
+
+### Verified
+- Host suite: `python -m unittest discover -s tools/tests -v` — 59 total; all non-skipped tests passed, with 6 compiled C/C++ harnesses skipped at runtime by Windows App Control after compilation.
+- Protocol and clip generated-file checks passed; `laptop_mind.py --self-test` and `fake_body.py --self-test` passed.
+- ESP-IDF firmware build and new GitHub Actions run were not completed: `idf.py` and `IDF_PATH` are unavailable in this environment, and local changes have not been pushed. The physical-board M4 test and two-hour soak remain pending; no hardware-verification claim is made.
+
 ## [Unreleased] — Milestone M3 Subtask 4: Version 0.4.0 + M3 Hardware Test Report (2026-12-20, CI Green)
 
 ### Changed
