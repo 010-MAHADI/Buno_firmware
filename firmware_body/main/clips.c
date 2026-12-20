@@ -2,6 +2,7 @@
 
 #include <string.h>
 
+#include "expression.h"
 #include "protocol_gen.h"
 
 /* Schema-specific zero-allocation JSON reader. Only integers, strings, and
