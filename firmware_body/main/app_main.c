@@ -13,6 +13,8 @@
 #include "expression.h"
 #include "link.h"
 #include "protocol_gen.h"
+#include "reflex.h"
+#include "reflex_logic.h"
 #include "sensors.h"
 
 static const char *TAG = "buno_body";
@@ -60,11 +62,38 @@ static void display_task(void *arg) {
     buno_idle_t idle;
     uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000LL);
     buno_idle_init(&idle, now_ms, 0x42554E4Fu); /* "BUNO" */
+    uint8_t last_brightness = 255u;
 
     while (true) {
         buno_body_state_t st;
         buno_link_get_state(&st);
         now_ms = (uint32_t)(esp_timer_get_time() / 1000LL);
+
+        uint8_t expr_base = st.expr_base;
+        uint8_t expr_intensity = st.expr_intensity;
+        uint8_t expr_modifier = st.expr_modifier;
+        uint8_t ov_base = 0, ov_intensity = 0, ov_modifier = 0;
+        if (buno_reflex_get_override(now_ms, &ov_base, &ov_intensity, &ov_modifier)) {
+            expr_base = ov_base;
+            expr_intensity = ov_intensity;
+            expr_modifier = ov_modifier;
+        } else if (buno_link_ever_connected() && !buno_link_is_connected()) {
+            /* Link-lost safe face. */
+            expr_base = BUNO_EXPR_BASE_CONFUSED;
+            expr_intensity = 2;
+            expr_modifier = BUNO_EXPR_MODIFIER_NONE;
+        }
+
+        buno_sensors_snapshot_t snap;
+        buno_sensors_get_snapshot(&snap);
+        uint8_t brightness = st.brightness_val;
+        if (st.brightness_mode && snap.light.valid) {
+            brightness = buno_reflex_auto_brightness(snap.light.lux);
+        }
+        if (brightness != last_brightness) {
+            buno_display_set_brightness(brightness);
+            last_brightness = brightness;
+        }
 
         bool blink_closed = false;
         int8_t idle_dx = 0;
@@ -73,9 +102,9 @@ static void display_task(void *arg) {
         uint8_t mouth = buno_link_get_mouth_level(now_ms);
 
         buno_display_render_expression(
-            st.expr_base,
-            st.expr_intensity,
-            st.expr_modifier,
+            expr_base,
+            expr_intensity,
+            expr_modifier,
             st.gaze_x,
             st.gaze_y,
             blink_closed,
@@ -113,6 +142,7 @@ void app_main(void) {
     buno_display_init();
     buno_sensors_init();
     buno_link_init(0, 3, 0);
+    buno_reflex_init();
 
     xTaskCreatePinnedToCore(display_task, "buno_display", 4096, NULL, 4, NULL, 1);
 

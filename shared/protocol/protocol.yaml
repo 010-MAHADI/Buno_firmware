@@ -46,6 +46,15 @@ enums:
     UPSIDE_DOWN: 3
     FREE_FALL: 4
     SET_DOWN: 5
+  # M3 reflex SOUND_REQ IDs (synthesis/playback lands in M4; IDs append-only).
+  sound_id:
+    HAPPY_CHIRP: 1
+    PURR_LOVE: 2
+    PUT_ME_DOWN: 3
+    STARTLED: 4
+    ANNOYED: 5
+    RELIEVED: 6
+    CURIOUS: 7
   power_warn_level:
     NOTICE_30: 1
     LOW_20: 2

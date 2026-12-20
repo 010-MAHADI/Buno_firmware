@@ -2,6 +2,21 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Milestone M3 Subtask 2: ESP-B Reflex + Reliable Events (2026-12-20)
+
+### Added
+- `firmware_body/main/reflex_logic.h/.c` (pure 5 ms reflex FSM) + `reflex.h/.c` task:
+  - Touch: 10 ms debounce; TAP (<500 ms) → Happy 2 + `HAPPY_CHIRP`; LONG (held 500 ms) → Love 2 + `PURR_LOVE` (sustained while held); STROKE (3 short taps within 1.2 s) → Love 2 + `PURR_LOVE`.
+  - Motion/safety: upright gravity auto-calibration from 10 on-surface samples; lifted → Thinking 2 + servo off; set-down → Joy 1; free-fall (2 samples <0.3 g) → Shocked 3 + `STARTLED` + servo off; upside-down (calibrated-axis dot) → Confused 3 + `PUT_ME_DOWN`; shake 1–2 → Angry 1, 3+ → Angry 3; partial drop reflection loss for 2 samples (≤~10 ms) → Surprised 3 + `EVT_EDGE` + servo off; obstacle ≤150 mm (clear >180 mm for 4 samples) → Thinking 2 + `EVT_OBSTACLE` + servo off.
+  - Local display override beats A expressions; safe link-lost face Confused 2; auto-brightness (`lux <20→25%`, `<100→40%`, `<300→60%`, `<800→80%`, else `100%`) when `brightness_mode=auto`.
+- `firmware_body/main/link_outbox.h/.c` (pure outbox): capacity 8, 16-byte payload, 3 retries every 150 ms (`ACK_REQ` initial, then `ACK_REQ|IS_RETRY` with same seq), ACK/NACK removal, drop stats, cleared on safe state. Link APIs for reliable `EVT_TOUCH/EVT_MOTION/EVT_EDGE/EVT_OBSTACLE`, fire-and-forget `SOUND_REQ`, `ACK/NACK`, `ENV_REQ` (forced BMP280 read → `ENV_DATA`), periodic `LIGHT` (1 s), `ENV_DATA` (2 s, humidity `0xFFFF`), 200 ms heartbeat and 50 Hz TX retry loop.
+- `shared/protocol/protocol.yaml`: append-only `sound_id` enum (`HAPPY_CHIRP=1`, `PURR_LOVE=2`, `PUT_ME_DOWN=3`, `STARTLED=4`, `ANNOYED=5`, `RELIEVED=6`, `CURIOUS=7`) with regenerated `firmware_body/main/protocol_gen.h`, `firmware_mind/main/buno/protocol_gen.h`, `tools/buno_protocol.py`.
+- `tools/tests/test_m3_reflex.py`: Host-compiled harnesses for the real `link_outbox.c` and `reflex_logic.c` (Windows may self-skip after compiling on App Control `WinError 4551`; CI Linux executes them).
+
+### Verified
+- Local: `python tools/gen_protocol.py --check` up to date; 44 host tests OK (5 Windows App Control skips for compiled harnesses); `laptop_mind.py --self-test` and `fake_body.py --self-test` OK.
+- Hardware M1+M2 verification and G2 soak remain pending; M3 thresholds/polarity/timing are `[VERIFY]` on physical boards. CI result for this commit is recorded in `docs/STATUS.md` after push.
+
 ## [Unreleased] — Milestone M3 Subtask 1: ESP-B Sensors (2026-12-20)
 
 ### Added

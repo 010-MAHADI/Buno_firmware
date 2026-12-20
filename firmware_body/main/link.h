@@ -30,6 +30,14 @@ uint8_t buno_link_get_mouth_level(uint32_t now_ms);
 void buno_link_get_stats(uint32_t *rx_frames, uint32_t *tx_frames, uint32_t *crc_errors);
 void buno_link_pulse_a_reset(void);
 
+/* M3 reliable ESP-B -> ESP-A reflex events (ACK_REQ + outbox retries). */
+void buno_link_send_evt_touch(uint8_t kind);
+void buno_link_send_evt_motion(uint8_t kind, uint8_t param);
+void buno_link_send_evt_edge(uint8_t sensor_mask);
+void buno_link_send_evt_obstacle(uint16_t distance_mm);
+/* Fire-and-forget sound request (synthesis/playback arrives in M4). */
+void buno_link_send_sound_req(uint16_t sound_id, uint8_t volume);
+
 #ifdef __cplusplus
 }
 #endif

@@ -5,6 +5,9 @@ idf_component_register(
         "display.c"
         "expression.c"
         "link.c"
+        "link_outbox.c"
+        "reflex.c"
+        "reflex_logic.c"
         "sensor_math.c"
         "sensors.c"
     INCLUDE_DIRS

@@ -113,6 +113,17 @@ typedef enum {
 } buno_motion_event_t;
 
 typedef enum {
+    BUNO_SOUND_ID_HAPPY_CHIRP = 1,
+    BUNO_SOUND_ID_PURR_LOVE = 2,
+    BUNO_SOUND_ID_PUT_ME_DOWN = 3,
+    BUNO_SOUND_ID_STARTLED = 4,
+    BUNO_SOUND_ID_ANNOYED = 5,
+    BUNO_SOUND_ID_RELIEVED = 6,
+    BUNO_SOUND_ID_CURIOUS = 7,
+    BUNO_SOUND_ID_COUNT = 7,
+} buno_sound_id_t;
+
+typedef enum {
     BUNO_POWER_WARN_LEVEL_NOTICE_30 = 1,
     BUNO_POWER_WARN_LEVEL_LOW_20 = 2,
     BUNO_POWER_WARN_LEVEL_CRITICAL_12 = 3,

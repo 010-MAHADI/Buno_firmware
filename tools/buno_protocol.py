@@ -57,6 +57,16 @@ class MotionEvent:
     SET_DOWN = 5
     COUNT = 5
 
+class SoundId:
+    HAPPY_CHIRP = 1
+    PURR_LOVE = 2
+    PUT_ME_DOWN = 3
+    STARTLED = 4
+    ANNOYED = 5
+    RELIEVED = 6
+    CURIOUS = 7
+    COUNT = 7
+
 class PowerWarnLevel:
     NOTICE_30 = 1
     LOW_20 = 2

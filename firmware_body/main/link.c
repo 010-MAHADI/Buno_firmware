@@ -12,12 +12,16 @@
 #include "board_pins.h"
 #include "display.h"
 #include "expression.h"
+#include "link_outbox.h"
 #include "protocol_gen.h"
+#include "sensors.h"
 
 static const char *TAG = "buno_link_body";
 
 static portMUX_TYPE s_state_mux = portMUX_INITIALIZER_UNLOCKED;
 static SemaphoreHandle_t s_tx_mutex = NULL;
+static SemaphoreHandle_t s_outbox_mutex = NULL;
+static buno_outbox_t s_outbox;
 static buno_body_state_t s_state = {
     .expr_base = 0,
     .expr_intensity = 1,
@@ -61,21 +65,90 @@ static uint8_t s_rx_frame_buf[BUNO_FRAME_MAX_WIRE_SIZE];
 static uint8_t s_rx_raw_buf[BUNO_FRAME_MAX_WIRE_SIZE];
 static uint8_t s_rx_payload_buf[BUNO_PROTO_MAX_PAYLOAD];
 
+static bool send_frame_locked(uint8_t type, uint8_t flags, uint16_t seq,
+                              const void *payload, uint16_t len) {
+    size_t wire_len = buno_frame_encode_with_scratch(
+        type, flags, seq, payload, len,
+        s_tx_wire_buf, sizeof(s_tx_wire_buf),
+        s_tx_raw_buf, sizeof(s_tx_raw_buf));
+    if (wire_len == 0) {
+        return false;
+    }
+    uart_write_bytes(LINK_UART, s_tx_wire_buf, wire_len);
+    s_tx_frames++;
+    return true;
+}
+
 static void send_frame(uint8_t type, uint8_t flags, const void *payload, uint16_t len) {
     if (s_tx_mutex == NULL) {
         return;
     }
     xSemaphoreTake(s_tx_mutex, portMAX_DELAY);
     uint16_t seq = s_tx_seq++;
-    size_t wire_len = buno_frame_encode_with_scratch(
-        type, flags, seq, payload, len,
-        s_tx_wire_buf, sizeof(s_tx_wire_buf),
-        s_tx_raw_buf, sizeof(s_tx_raw_buf));
-    if (wire_len > 0) {
-        uart_write_bytes(LINK_UART, s_tx_wire_buf, wire_len);
-        s_tx_frames++;
-    }
+    (void)send_frame_locked(type, flags, seq, payload, len);
     xSemaphoreGive(s_tx_mutex);
+}
+
+static bool send_frame_explicit(uint8_t type, uint8_t flags, uint16_t seq,
+                                const void *payload, uint16_t len) {
+    if (s_tx_mutex == NULL) {
+        return false;
+    }
+    xSemaphoreTake(s_tx_mutex, portMAX_DELAY);
+    bool ok = send_frame_locked(type, flags, seq, payload, len);
+    xSemaphoreGive(s_tx_mutex);
+    return ok;
+}
+
+static bool outbox_tx_cb(void *ctx, const buno_outbox_tx_t *frame) {
+    (void)ctx;
+    return send_frame_explicit(frame->type, frame->flags, frame->seq,
+                               frame->payload, frame->len);
+}
+
+static bool send_reliable(uint8_t type, const void *payload, uint16_t len) {
+    if (len > BUNO_OUTBOX_MAX_PAYLOAD || s_outbox_mutex == NULL || s_tx_mutex == NULL) {
+        return false;
+    }
+    xSemaphoreTake(s_outbox_mutex, portMAX_DELAY);
+    xSemaphoreTake(s_tx_mutex, portMAX_DELAY);
+    uint16_t seq = s_tx_seq++;
+    xSemaphoreGive(s_tx_mutex);
+    bool ok = buno_outbox_enqueue(&s_outbox, type, seq, payload, len,
+                                  uptime_ms(), outbox_tx_cb, NULL);
+    xSemaphoreGive(s_outbox_mutex);
+    return ok;
+}
+
+static void outbox_clear_all(void) {
+    if (s_outbox_mutex == NULL) {
+        return;
+    }
+    xSemaphoreTake(s_outbox_mutex, portMAX_DELAY);
+    buno_outbox_clear(&s_outbox);
+    xSemaphoreGive(s_outbox_mutex);
+}
+
+static void send_env_data(const buno_env_sample_t *env, bool ok) {
+    buno_msg_env_data_t msg = {0};
+    if (ok && env != NULL && env->valid) {
+        int32_t t = env->temp_c_x100;
+        if (t < -32768) {
+            t = -32768;
+        } else if (t > 32767) {
+            t = 32767;
+        }
+        msg.temp_c_x100 = (int16_t)t;
+        msg.humidity_x100 = env->humidity_x100;
+        msg.pressure_pa = env->pressure_pa;
+        msg.ok = 1;
+    } else {
+        msg.temp_c_x100 = 0;
+        msg.humidity_x100 = 0xFFFFu;
+        msg.pressure_pa = 0;
+        msg.ok = 0;
+    }
+    send_frame(BUNO_MSG_ENV_DATA, 0, &msg, sizeof(msg));
 }
 
 static void send_hello(void) {
@@ -127,6 +200,7 @@ static uint8_t clamp_brightness(int value) {
 
 static void enter_safe_state(void) {
     gpio_set_level(SERVO_EN, 0);
+    outbox_clear_all();
     portENTER_CRITICAL(&s_state_mux);
     s_state.servo_power = BUNO_SERVO_POWER_MODE_OFF;
     s_state.speaking = 0;
@@ -282,6 +356,51 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
             }
             break;
 
+        case BUNO_MSG_ACK:
+            if (hdr->len == sizeof(buno_msg_ack_t)) {
+                buno_msg_ack_t ack;
+                memcpy(&ack, payload, sizeof(ack));
+                bool matched = false;
+                if (s_outbox_mutex != NULL) {
+                    xSemaphoreTake(s_outbox_mutex, portMAX_DELAY);
+                    matched = buno_outbox_ack(&s_outbox, ack.ack_seq);
+                    xSemaphoreGive(s_outbox_mutex);
+                }
+                ESP_LOGD(TAG, "ACK seq=%u code=%u matched=%d",
+                         (unsigned)ack.ack_seq, (unsigned)ack.code, matched ? 1 : 0);
+            }
+            break;
+
+        case BUNO_MSG_NACK:
+            if (hdr->len == sizeof(buno_msg_nack_t)) {
+                buno_msg_nack_t nack;
+                memcpy(&nack, payload, sizeof(nack));
+                bool matched = false;
+                if (s_outbox_mutex != NULL) {
+                    xSemaphoreTake(s_outbox_mutex, portMAX_DELAY);
+                    matched = buno_outbox_nack(&s_outbox, nack.nack_seq);
+                    xSemaphoreGive(s_outbox_mutex);
+                }
+                if (matched) {
+                    ESP_LOGW(TAG, "NACK seq=%u code=%u -> dropped reliable event",
+                             (unsigned)nack.nack_seq, (unsigned)nack.code);
+                }
+            }
+            break;
+
+        case BUNO_MSG_ENV_REQ:
+            if (hdr->len == sizeof(buno_msg_env_req_t)) {
+                buno_msg_env_req_t req;
+                memcpy(&req, payload, sizeof(req));
+                buno_env_sample_t env;
+                bool ok = buno_sensors_read_env(&env);
+                send_env_data(&env, ok);
+                ESP_LOGI(TAG, "ENV_REQ flags=0x%02X -> ENV_DATA ok=%d temp_x100=%ld pressure_pa=%lu",
+                         (unsigned)req.req_flags, ok ? 1 : 0,
+                         (long)env.temp_c_x100, (unsigned long)env.pressure_pa);
+            }
+            break;
+
         case BUNO_MSG_HEARTBEAT:
         default:
             break;
@@ -323,29 +442,62 @@ static void link_rx_task(void *arg) {
 static void link_tx_task(void *arg) {
     (void)arg;
     send_hello();
+    uint32_t now0 = uptime_ms();
+    uint32_t last_heartbeat_ms = now0;
+    uint32_t last_hello_ms = now0;
+    uint32_t last_light_ms = now0;
+    uint32_t last_env_ms = now0;
     TickType_t last_wake = xTaskGetTickCount();
-    uint32_t ticks = 0;
 
     while (true) {
-        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1000 / BUNO_HEARTBEAT_HZ));
-        ticks++;
-        send_heartbeat();
+        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(20));
+        uint32_t now = uptime_ms();
 
-        if (!s_connected && (ticks % 10u == 0u)) {
-            send_hello();
+        if (s_outbox_mutex != NULL) {
+            xSemaphoreTake(s_outbox_mutex, portMAX_DELAY);
+            (void)buno_outbox_process(&s_outbox, now, outbox_tx_cb, NULL);
+            xSemaphoreGive(s_outbox_mutex);
         }
 
-        if (s_ever_connected) {
-            int64_t silent_ms = (int64_t)uptime_ms() - s_last_rx_ms;
-            if (s_connected && silent_ms > BUNO_BODY_SAFE_TIMEOUT_MS) {
-                s_connected = false;
-                enter_safe_state();
-                ESP_LOGW(TAG, "ESP-A heartbeat lost (%lld ms) -> entered safe state",
-                         (long long)silent_ms);
+        if ((uint32_t)(now - last_heartbeat_ms) >= (1000u / BUNO_HEARTBEAT_HZ)) {
+            last_heartbeat_ms = now;
+            send_heartbeat();
+            if (!s_connected && (uint32_t)(now - last_hello_ms) >= 2000u) {
+                last_hello_ms = now;
+                send_hello();
             }
-            if (!s_connected && !s_reset_sent_for_outage && silent_ms > BUNO_RESET_SILENCE_MS) {
-                s_reset_sent_for_outage = true;
-                buno_link_pulse_a_reset();
+
+            if (s_ever_connected) {
+                int64_t silent_ms = (int64_t)now - s_last_rx_ms;
+                if (s_connected && silent_ms > BUNO_BODY_SAFE_TIMEOUT_MS) {
+                    s_connected = false;
+                    enter_safe_state();
+                    ESP_LOGW(TAG, "ESP-A heartbeat lost (%lld ms) -> entered safe state",
+                             (long long)silent_ms);
+                }
+                if (!s_connected && !s_reset_sent_for_outage &&
+                    silent_ms > BUNO_RESET_SILENCE_MS) {
+                    s_reset_sent_for_outage = true;
+                    buno_link_pulse_a_reset();
+                }
+            }
+        }
+
+        if (s_connected) {
+            buno_sensors_snapshot_t snap;
+            if ((uint32_t)(now - last_light_ms) >= 1000u) {
+                last_light_ms = now;
+                buno_sensors_get_snapshot(&snap);
+                if (snap.light.valid) {
+                    uint32_t lux = snap.light.lux > 65535u ? 65535u : snap.light.lux;
+                    buno_msg_light_t msg = {.lux = (uint16_t)lux};
+                    send_frame(BUNO_MSG_LIGHT, 0, &msg, sizeof(msg));
+                }
+            }
+            if ((uint32_t)(now - last_env_ms) >= 2000u) {
+                last_env_ms = now;
+                buno_sensors_get_snapshot(&snap);
+                send_env_data(&snap.env, snap.env.valid);
             }
         }
     }
@@ -370,6 +522,9 @@ void buno_link_init(uint8_t fw_major, uint8_t fw_minor, uint8_t fw_patch) {
 
     s_tx_mutex = xSemaphoreCreateMutex();
     configASSERT(s_tx_mutex != NULL);
+    s_outbox_mutex = xSemaphoreCreateMutex();
+    configASSERT(s_outbox_mutex != NULL);
+    buno_outbox_init(&s_outbox);
 
     ESP_LOGI(TAG, "UART1 link ready (%d baud, TX=GPIO%d, RX=GPIO%d)", LINK_BAUD, LINK_TX, LINK_RX);
 
@@ -412,4 +567,36 @@ void buno_link_get_stats(uint32_t *rx_frames, uint32_t *tx_frames, uint32_t *crc
     if (rx_frames) *rx_frames = s_rx_frames;
     if (tx_frames) *tx_frames = s_tx_frames;
     if (crc_errors) *crc_errors = s_crc_errors;
+}
+
+void buno_link_send_evt_touch(uint8_t kind) {
+    if (kind != BUNO_TOUCH_KIND_TAP && kind != BUNO_TOUCH_KIND_LONG &&
+        kind != BUNO_TOUCH_KIND_STROKE) {
+        return;
+    }
+    buno_msg_evt_touch_t msg = {.kind = kind};
+    (void)send_reliable(BUNO_MSG_EVT_TOUCH, &msg, sizeof(msg));
+}
+
+void buno_link_send_evt_motion(uint8_t kind, uint8_t param) {
+    if (kind < BUNO_MOTION_EVENT_LIFTED || kind > BUNO_MOTION_EVENT_SET_DOWN) {
+        return;
+    }
+    buno_msg_evt_motion_t msg = {.kind = kind, .param = param};
+    (void)send_reliable(BUNO_MSG_EVT_MOTION, &msg, sizeof(msg));
+}
+
+void buno_link_send_evt_edge(uint8_t sensor_mask) {
+    buno_msg_evt_edge_t msg = {.sensor_mask = (uint8_t)(sensor_mask & BUNO_DROP_ALL_MASK)};
+    (void)send_reliable(BUNO_MSG_EVT_EDGE, &msg, sizeof(msg));
+}
+
+void buno_link_send_evt_obstacle(uint16_t distance_mm) {
+    buno_msg_evt_obstacle_t msg = {.distance_mm = distance_mm};
+    (void)send_reliable(BUNO_MSG_EVT_OBSTACLE, &msg, sizeof(msg));
+}
+
+void buno_link_send_sound_req(uint16_t sound_id, uint8_t volume) {
+    buno_msg_sound_req_t msg = {.sound_id = sound_id, .volume = volume};
+    send_frame(BUNO_MSG_SOUND_REQ, 0, &msg, sizeof(msg));
 }
