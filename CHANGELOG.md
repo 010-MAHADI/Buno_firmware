@@ -2,7 +2,7 @@
 
 All notable changes to the Buno project are documented in this file.
 
-## [Unreleased] — Milestone M3 Subtask 4: Version 0.4.0 + M3 Hardware Test Report (2026-12-20)
+## [Unreleased] — Milestone M3 Subtask 4: Version 0.4.0 + M3 Hardware Test Report (2026-12-20, CI Green)
 
 ### Changed
 - Bumped Buno firmware/HELLO version to `0.4.0`: `firmware_body` `PROJECT_VER` and `buno_link_init(0,4,0)`/link defaults; `firmware_mind` `Link::Start` defaults and board boot to `0,4,0`.
@@ -10,7 +10,8 @@ All notable changes to the Buno project are documented in this file.
 - No `v0.4.0` tag: release remains blocked on the M3 hardware report, M1+M2 hardware verification, and G2 soak.
 
 ### Verified
-- Local: version wiring test passes; no protocol files changed, so `gen_protocol --check` remains clean. Full host test/self-test results and CI run are recorded after push.
+- Local: `python tools/gen_protocol.py --check` up to date; 53 host tests OK (6 Windows App Control skips after compiling harnesses; CI Linux runs them); `laptop_mind.py --self-test` OK (11 frames); `fake_body.py --self-test` OK (M3 env/events); version-wiring test passes.
+- GitHub Actions run `50614989384` for commit `4c443a1`: `Host Tests, Protocol Sync & Secret Scan` success, `Build ESP-A (buno-mind)` success, `Build ESP-B (buno-body)` success; release bundle skipped as expected for non-tag push.
 - Hardware M1+M2+M3 verification and G2 soak remain pending. M3 software/CI is not hardware validation.
 
 ## [Unreleased] — Milestone M3 Subtask 3: ESP-A Touch-to-Talk + Sensor MCP (2026-12-20, CI Green)
