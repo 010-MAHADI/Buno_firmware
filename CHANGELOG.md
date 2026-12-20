@@ -9,7 +9,8 @@ All notable changes to the Buno project are documented in this file.
 - `tools/tests/test_m3_logic.py`: Host-compiled harness validating sensor conversion/compensation math from real `sensor_math.c` (CI Linux executes; Windows may self-skip on App Control `WinError 4551` after compiling).
 
 ### Verified
-- Local host tests: `tools/tests` pass with the existing Windows App Control skip for compiled harness binaries; CI status for this commit is recorded in `docs/STATUS.md` after push.
+- Local: `python tools/gen_protocol.py --check` up to date; 42 host tests OK (3 Windows App Control skips for compiled harnesses, including the new sensor math harness); `laptop_mind.py --self-test` and `fake_body.py --self-test` OK.
+- GitHub Actions run `50602838869` for commit `15a0649`: `Host Tests, Protocol Sync & Secret Scan` success (Linux executes the sensor math harness), `Build ESP-A (buno-mind)` success, `Build ESP-B (buno-body)` success.
 
 ## [Unreleased] — Point ESP-A at PC XiaoZhi Server (2026-12-18)
 

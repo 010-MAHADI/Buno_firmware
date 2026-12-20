@@ -1,7 +1,7 @@
 # Buno Project Status
 
 **Current Milestone:** `M3` (Sensors + Reflex — in progress, first subtask started; M1+M2 hardware verification still pending)
-**Active Phase:** M3 coding started with Mahadi's go-ahead while M1+M2 hardware verification and G2 soak remain pending. M3 subtask 1 adds ESP-B clean-room `sensors` drivers + pure math/tests (MPU6050/BH1750/BMP280/TTP223/bare TCRT5000L) and managed `pkolt/vl53l0x` v1.0.0 for VL53L0X. CI status for the latest M3 commit is tracked below. G3 is not passed.
+**Active Phase:** M3 coding started with Mahadi's go-ahead while M1+M2 hardware verification and G2 soak remain pending. M3 subtask 1 (ESP-B `sensors` drivers + pure math/tests, managed `pkolt/vl53l0x` v1.0.0) is CI green on `main` (commit `15a0649`, Actions run `50602838869`; host tests + both firmware builds success). G3 is not passed.
 **Last Updated:** 2026-12-20
 
 ## Gate Status (G1–G8)
@@ -39,7 +39,7 @@
 
 - **M3 (in progress — started 2026-12-20 with Mahadi's go-ahead):**
   - M1 + M2 hardware verification and G2 soak are still pending; M3 software/CI work does not replace them.
-  - **M3 subtask 1 (Sensors, ESP-B):** Added `firmware_body/main/sensors.h/.c` + `sensor_math.h/.c`: shared 400 kHz I2C bus (`SDA=GPIO8`, `SCL=GPIO9`, external pull-ups required), MPU6050 (`0x68`, ±2g, 100 Hz), BH1750 (`0x23`, 1 Hz), BMP280 (`0x76`, temp+pressure forced mode, 2 s refresh; humidity absent/`0xFFFF`), VL53L0X (`0x29`, ~20 Hz single-shot via managed `pkolt/vl53l0x` v1.0.0, logged in `docs/LICENSES.md`), TTP223 (`GPIO16`, active-high `[VERIFY]`), 4× bare TCRT5000L drop sensors (`GPIO39–42`, LOW = reflection `[VERIFY]`). Added `tools/tests/test_m3_logic.py` host harness for conversions/compensation and 5 s `SENS` diagnostics log in `app_main.c`. Hardware polarity/timing/wiring `[VERIFY]` items remain for the M3 Test Report.
+  - **M3 subtask 1 (Sensors, ESP-B — CI Green, run `50602838869`, commit `15a0649`):** Added `firmware_body/main/sensors.h/.c` + `sensor_math.h/.c`: shared 400 kHz I2C bus (`SDA=GPIO8`, `SCL=GPIO9`, external pull-ups required), MPU6050 (`0x68`, ±2g, 100 Hz), BH1750 (`0x23`, 1 Hz), BMP280 (`0x76`, temp+pressure forced mode, 2 s refresh; humidity absent/`0xFFFF`), VL53L0X (`0x29`, ~20 Hz single-shot via managed `pkolt/vl53l0x` v1.0.0, logged in `docs/LICENSES.md`), TTP223 (`GPIO16`, active-high `[VERIFY]`), 4× bare TCRT5000L drop sensors (`GPIO39–42`, LOW = reflection `[VERIFY]`). Added `tools/tests/test_m3_logic.py` host harness for conversions/compensation and 5 s `SENS` diagnostics log in `app_main.c`. CI: host tests/protocol/secret scan + ESP-A + ESP-B builds all passed. Hardware polarity/timing/wiring `[VERIFY]` items remain for the M3 Test Report.
 
 - **Part 2 (Server config tooling — CI Green, run `50076003588`, commit `90735cbe`):**
   - Reworked `server/.env.example` (real-key placeholders, `BUNO_LLM=GeminiLLM` default / `OpenAILLM` GPT switch, model overrides, optional Groq key, EdgeTTS voice/pitch/rate/volume starting defaults) and `server/config/.config.yaml.example` into a safe `${VAR}` template matching upstream `xiaozhi-esp32-server` schema: `OpenaiASR` (Whisper, never SenseVoice/FunASR) + optional `GroqASR`, `GeminiLLM` (type `gemini`, default) / `OpenAILLM` (type `openai`), `GeminiVLLM` (cloud vision), `SileroVAD`, `EdgeTTS`, `nomem`, `function_call`, Buno prompt, `ws://${PC_LAN_IP}:8000/xiaozhi/v1/`, `timezone_offset: +6`.
