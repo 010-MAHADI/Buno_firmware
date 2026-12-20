@@ -2,6 +2,15 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Milestone M3 Subtask 1: ESP-B Sensors (2026-12-20)
+
+### Added
+- `firmware_body/` (`buno-body` `0.3.0`, M3 in progress): Added clean-room `sensor_math.h/.c` (MPU6050 ±2g to mg, BH1750 raw to lux, BMP280 calibration/raw parse + Bosch compensation) and `sensors.h/.c` (shared 400 kHz I2C bus, MPU6050 100 Hz, BH1750 1 Hz, BMP280 temp+pressure forced mode 2 s, VL53L0X ~20 Hz single-shot, TTP223 + 4× TCRT5000L GPIO inputs, cached snapshot API, forced env read). Added `idf_component.yml` dependency `pkolt/vl53l0x: "1.0.0"` (component manager, logged in `docs/LICENSES.md`), added `esp_driver_i2c`, and added 5 s `SENS` diagnostics log in `app_main.c`. Hardware M1+M2 verification and G2 soak remain pending.
+- `tools/tests/test_m3_logic.py`: Host-compiled harness validating sensor conversion/compensation math from real `sensor_math.c` (CI Linux executes; Windows may self-skip on App Control `WinError 4551` after compiling).
+
+### Verified
+- Local host tests: `tools/tests` pass with the existing Windows App Control skip for compiled harness binaries; CI status for this commit is recorded in `docs/STATUS.md` after push.
+
 ## [Unreleased] — Point ESP-A at PC XiaoZhi Server (2026-12-18)
 
 ### Changed

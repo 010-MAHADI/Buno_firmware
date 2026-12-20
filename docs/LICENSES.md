@@ -18,6 +18,7 @@
 | lameenc 1.7.0 | Encode converted audio as MP3 (F: drive only) | LGPL-3.0 | Yes | Not vendored or committed; see its license when redistributing the runtime. |
 | `edge-tts` 7.4.2 | Language-aware base TTS (F: drive only for this adapter) | LGPL-3.0 (MIT for `srt.py`) | Yes | Microsoft Edge online TTS client; pitch and rate are separate controls. No library source is vendored. |
 | `espressif/esp-idf` (`release/v6.1`) | Both `firmware_mind/` and `firmware_body/` | Apache-2.0 | Yes | Standard Espressif SDK. |
+| `pkolt/vl53l0x` v1.0.0 (ESP Component Registry; `https://github.com/pkolt/vl53l0x-esp-idf`) | `firmware_body/` VL53L0X ToF driver (ESP-B obstacle/edge sensing) | MIT wrapper; ST VL53L0X API core BSD-3-Clause-style ST license | Yes | Managed component dependency in `firmware_body/main/idf_component.yml` (requires ESP-IDF >=6.0); downloaded into gitignored `managed_components/`, not vendored. Keep upstream notices in component package. |
 | Espressif `esp-sr` / `esp-dl` / `esp_lcd` | Wake-word, face detection/recognition, ST7789 driver | Espressif / Apache-2.0 (verify bundled model terms) | Verify models | Check individual model licenses in `managed_components` before commercial release. |
 | `ESP32_Faces` | **Reference concept only** (8-point eye spline idea) | GPL | **NO CODE COPY** | Study math/concept only; `firmware_body/` renderer is 100% clean-room C/C++. |
 | StackChan `SCServo` | **Do not use** | GPL-3.0 | **NO CODE COPY** | Direct ESP-IDF `driver/ledc.h` used for MG90S servos. |

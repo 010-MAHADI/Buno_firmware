@@ -5,12 +5,15 @@ idf_component_register(
         "display.c"
         "expression.c"
         "link.c"
+        "sensor_math.c"
+        "sensors.c"
     INCLUDE_DIRS
         "."
     REQUIRES
         driver
         esp_app_format
         esp_driver_gpio
+        esp_driver_i2c
         esp_driver_ledc
         esp_driver_spi
         esp_driver_uart

@@ -13,6 +13,7 @@
 #include "expression.h"
 #include "link.h"
 #include "protocol_gen.h"
+#include "sensors.h"
 
 static const char *TAG = "buno_body";
 
@@ -110,6 +111,7 @@ void app_main(void) {
 
     init_safe_boot_pins();
     buno_display_init();
+    buno_sensors_init();
     buno_link_init(0, 3, 0);
 
     xTaskCreatePinnedToCore(display_task, "buno_display", 4096, NULL, 4, NULL, 1);
@@ -126,6 +128,21 @@ void app_main(void) {
                  (unsigned long)tx,
                  (unsigned long)crc_err,
                  (unsigned long)(tick * 5));
+        buno_sensors_snapshot_t snap;
+        buno_sensors_get_snapshot(&snap);
+        ESP_LOGI(TAG, "SENS present=0x%02lX env=%d temp_x100=%ld press_pa=%lu lux=%lu tof_mm=%u imu=%d accel_mg=(%ld,%ld,%ld) touch=%d drop=0x%X",
+                 (unsigned long)snap.present_mask,
+                 snap.env.valid ? 1 : 0,
+                 (long)snap.env.temp_c_x100,
+                 (unsigned long)snap.env.pressure_pa,
+                 (unsigned long)snap.light.lux,
+                 (unsigned)snap.tof.distance_mm,
+                 snap.imu.valid ? 1 : 0,
+                 (long)snap.imu.x_mg,
+                 (long)snap.imu.y_mg,
+                 (long)snap.imu.z_mg,
+                 buno_sensors_touch_pressed() ? 1 : 0,
+                 (unsigned)buno_sensors_drop_reflect_mask());
         tick++;
         vTaskDelay(pdMS_TO_TICKS(5000));
     }
