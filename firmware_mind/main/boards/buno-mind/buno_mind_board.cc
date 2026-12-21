@@ -135,7 +135,7 @@ public:
         InitializeSafePins();
         InitializeButtons();
         buno::Provider::GetInstance().ApplyOnBoot();
-        buno::Link::GetInstance().Start(0, 5, 0);
+        buno::Link::GetInstance().Start(0, 6, 0);
         buno::Link::GetInstance().RegisterMcpTools();
         buno::Provider::GetInstance().RegisterMcpTools();
     }

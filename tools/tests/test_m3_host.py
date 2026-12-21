@@ -320,12 +320,12 @@ class M3HostTests(unittest.TestCase):
         mind_board = (ROOT / "firmware_mind" / "main" / "boards" / "buno-mind" /
                       "buno_mind_board.cc").read_text(encoding="utf-8")
 
-        self.assertRegex(body_cmake, r'set\(PROJECT_VER\s+"0\.5\.0"\)')
-        self.assertRegex(body_app, r"buno_link_init\(0,\s*5,\s*0\)")
-        self.assertRegex(body_link, r"s_fw_minor\s*=\s*5;")
-        self.assertRegex(mind_link_h, r"Start\(uint8_t fw_major = 0, uint8_t fw_minor = 5,")
-        self.assertRegex(mind_link_h, r"fw_minor_\s*=\s*5;")
-        self.assertRegex(mind_board, r"Start\(0,\s*5,\s*0\)")
+        self.assertRegex(body_cmake, r'set\(PROJECT_VER\s+"0\.6\.0"\)')
+        self.assertRegex(body_app, r"buno_link_init\(0,\s*6,\s*0\)")
+        self.assertRegex(body_link, r"s_fw_minor\s*=\s*6;")
+        self.assertRegex(mind_link_h, r"Start\(uint8_t fw_major = 0, uint8_t fw_minor = 6,")
+        self.assertRegex(mind_link_h, r"fw_minor_\s*=\s*6;")
+        self.assertRegex(mind_board, r"Start\(0,\s*6,\s*0\)")
 
     def test_touch_talk_pure_helpers_compile_and_run(self) -> None:
         compiler = shutil.which("g++")
