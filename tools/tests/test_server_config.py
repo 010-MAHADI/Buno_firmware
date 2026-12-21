@@ -100,6 +100,12 @@ class ServerConfigTests(unittest.TestCase):
         self.assertIn("type: custom", rendered)
         self.assertIn('voice: "main"', rendered)
         self.assertIn('engine: "openvoice"', rendered)
+        self.assertIn('url: "http://127.0.0.1:8765/tts"', rendered)
+        self.assertNotIn("host.docker.internal", rendered)
+        env_example = self.mod.parse_env_file(ENV_EXAMPLE)
+        self.assertEqual(
+            env_example["BUNO_VOICE_SERVICE_URL"], "http://127.0.0.1:8765/tts"
+        )
         self.assertIn("api_key: fake-gemini-key-for-test", rendered)
         self.assertIn("api_key: fake-openai-key-for-test", rendered)
         self.assertIn("ws://192.168.1.50:8000/xiaozhi/v1/", rendered)

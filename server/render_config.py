@@ -34,7 +34,7 @@ DEFAULTS = {
     "GROQ_API_KEY": "",
     "BUNO_VOICE": "main",
     "BUNO_VOICE_ENGINE": "openvoice",
-    "BUNO_VOICE_SERVICE_URL": "http://host.docker.internal:8765/tts",
+    "BUNO_VOICE_SERVICE_URL": "http://127.0.0.1:8765/tts",
     "BUNO_VOICE_TOKEN": "",
     "BUNO_VOICE_REFERENCE_MAIN_EN": "docs/voice_samples/reference/Buno_EMO_English_v1.mp3",
     "BUNO_VOICE_REFERENCE_MAIN_BN": "docs/voice_samples/reference/Buno Bangla main voice.mp3",
