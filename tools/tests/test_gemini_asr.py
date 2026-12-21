@@ -31,6 +31,11 @@ def _load_adapter_module():
     fake_base.ASRProviderBase = FakeBase
     fake_dto = types.ModuleType("core.providers.asr.dto.dto")
     fake_dto.InterfaceType = SimpleNamespace(NON_STREAM="non_stream")
+    # CI's host-test image does not install the upstream server's requests
+    # dependency; the adapter only needs a patchable ``post`` attribute.
+    fake_requests = types.ModuleType("requests")
+    fake_requests.post = mock.Mock()
+
     class FakeLogger:
         def __init__(self):
             self._logger = logging.getLogger("buno.test.gemini_asr")
@@ -56,6 +61,7 @@ def _load_adapter_module():
         "core.providers.asr.dto.dto": fake_dto,
         "config": types.ModuleType("config"),
         "config.logger": fake_logger,
+        "requests": fake_requests,
     }
     for name in ("core", "core.providers", "core.providers.asr", "core.providers.asr.dto", "config"):
         stubs[name].__path__ = []
