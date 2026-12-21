@@ -298,7 +298,7 @@ bool Link::PlayClip(uint16_t clip_id, bool loop, uint8_t intensity) {
     }
     buno_msg_clip_play_t msg = {
         .clip_id = clip_id,
-        .loop = loop ? 1u : 0u,
+        .loop = static_cast<uint8_t>(loop ? 1 : 0),
         .intensity = intensity,
     };
     SendFrame(BUNO_MSG_CLIP_PLAY, 0, &msg, sizeof(msg));
