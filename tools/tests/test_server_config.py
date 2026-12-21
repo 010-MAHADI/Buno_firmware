@@ -49,6 +49,7 @@ class ServerConfigTests(unittest.TestCase):
             "GEMINI_API_KEY",
             "OPENAI_API_KEY",
             "BUNO_LLM",
+            "BUNO_ASR",
             "BUNO_VOICE",
             "BUNO_VOICE_ENGINE",
             "BUNO_VOICE_TOKEN",
@@ -95,7 +96,9 @@ class ServerConfigTests(unittest.TestCase):
         rendered = self.mod.render_template(template, env)
         self.assertNotIn("${", rendered)
         self.assertIn("LLM: GeminiLLM", rendered)
-        self.assertIn("ASR: OpenaiASR", rendered)
+        self.assertIn("ASR: GeminiASR", rendered)
+        self.assertIn("type: buno_gemini", rendered)
+        self.assertIn('model_name: "gemini-3.5-flash-lite"', rendered)
         self.assertIn("TTS: BunoVoice", rendered)
         self.assertIn("type: custom", rendered)
         self.assertIn('voice: "main"', rendered)
@@ -127,6 +130,17 @@ class ServerConfigTests(unittest.TestCase):
         rendered = self.mod.render_template(template, env)
         self.assertIn("LLM: OpenAILLM", rendered)
         self.assertIn('model_name: "gpt-4.1-mini"', rendered)
+
+    def test_render_asr_switch_and_validation(self):
+        template = TEMPLATE.read_text(encoding="utf-8")
+        env = valid_env()
+        for selected in ("OpenaiASR", "GroqASR"):
+            env["BUNO_ASR"] = selected
+            rendered = self.mod.render_template(template, env)
+            self.assertIn(f"ASR: {selected}", rendered)
+        env["BUNO_ASR"] = "FunASR"
+        with self.assertRaisesRegex(ValueError, "BUNO_ASR must be one of"):
+            self.mod.render_template(template, env)
 
     def test_render_gemini_openai_compatible_rest_backend(self):
         template = TEMPLATE.read_text(encoding="utf-8")
@@ -251,7 +265,9 @@ class ServerConfigTests(unittest.TestCase):
         for heading in ("\nVAD:\n", "\nASR:\n", "\nLLM:\n", "\nVLLM:\n", "\nTTS:\n"):
             self.assertIn(heading, text)
         for line in (
+            "  GeminiASR:\n    type: buno_gemini",
             "  OpenaiASR:\n    type: openai",
+            "  GroqASR:\n    type: openai",
             "  SileroVAD:\n    type: silero",
             "  GeminiLLM:\n    type: gemini",
             "  GeminiOpenAILLM:\n    type: openai",
@@ -290,6 +306,11 @@ class ServerConfigTests(unittest.TestCase):
                 return
             parsed = yaml.safe_load(rendered)
             self.assertEqual(parsed["selected_module"]["LLM"], "GeminiLLM")
+            self.assertEqual(parsed["selected_module"]["ASR"], "GeminiASR")
+            self.assertEqual(parsed["ASR"]["GeminiASR"]["type"], "buno_gemini")
+            self.assertEqual(
+                parsed["ASR"]["GeminiASR"]["api_key"], "fake-gemini-key-for-test"
+            )
             self.assertEqual(
                 parsed["LLM"]["GeminiLLM"]["api_key"], "fake-gemini-key-for-test"
             )

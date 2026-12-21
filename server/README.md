@@ -4,8 +4,8 @@ This directory runs on your **PC (for M0–M5 local LAN testing)** or a **dedica
 
 It wraps the open-source [`xinnan-tech/xiaozhi-esp32-server`](https://github.com/xinnan-tech/xiaozhi-esp32-server) (MIT):
 - **Main Profile (Buno default):** Your own server
-  - **LLM:** Gemini (`GeminiLLM`, default) or GPT (`OpenAILLM`, switch via `BUNO_LLM=OpenAILLM`).
-  - **ASR (Bangla + English):** OpenAI Whisper (`OpenaiASR` + `whisper-1`), optional Groq Whisper (`GroqASR` + `whisper-large-v3-turbo`). **Never use SenseVoice/FunASR for Bangla.**
+  - **LLM:** Gemini (`GeminiLLM`, default) or GPT (`OpenAILLM`, switch via `BUNO_LLM=OpenAILLM`). On Windows where Smart App Control blocks native `grpcio`, use `BUNO_LLM=GeminiOpenAILLM` (Google's OpenAI-compatible REST endpoint).
+  - **ASR (Bangla + English):** `GeminiASR` (default; clean-room `buno_gemini` provider using Gemini multimodal audio transcription via `GEMINI_API_KEY`/`GEMINI_MODEL`). Optional Whisper providers remain available: `OpenaiASR` (`whisper-1`) and `GroqASR` (`whisper-large-v3-turbo`), selected via `BUNO_ASR`. **Never use SenseVoice/FunASR for Bangla.**
   - **TTS:** Buno's authenticated custom provider calls the local voice service. OpenVoice always converts the language-aware EdgeTTS base (`bn-BD-PradeepNeural` / `en-US-BrianNeural`) with the matching Bangla or English reference. EdgeTTS is never returned unconverted.
   - **Voice selection:** `BUNO_VOICE=main|secondary` selects the matching English + Bangla reference pair. Final approval awaits Mahadi's listening decision.
   - **VAD:** SileroVAD; **Memory:** `nomem`; **Intent:** `function_call`.
@@ -21,7 +21,7 @@ Upstream `xiaozhi-esp32-server` does **not** expand `$VAR`/`${VAR}` inside YAML;
 
 The renderer:
 - refuses to run if `GEMINI_API_KEY` / `OPENAI_API_KEY` are missing or still `your_...` placeholders;
-- validates `BUNO_LLM` is `GeminiLLM` or `OpenAILLM`;
+- validates `BUNO_LLM` (`GeminiLLM`, `GeminiOpenAILLM`, `OpenAILLM`) and `BUNO_ASR` (`GeminiASR`, `OpenaiASR`, `GroqASR`);
 - auto-detects `PC_LAN_IP` for `ws://<PC-LAN-IP>:8000/xiaozhi/v1/` (override with `PC_LAN_IP` in `.env`);
 - never prints secret values.
 
@@ -74,6 +74,13 @@ Set-Location $server
 & "$server\.venv\Scripts\python.exe" app.py
 ```
 
+Before starting the source server, install Buno's Gemini ASR provider into the checkout (only the two clean-room files are copied; upstream files are not modified):
+
+```powershell
+python server/install_asr_provider.py
+# or pass --server-dir <path-to-xiaozhi-server> / set BUNO_XIAOZHI_SERVER_DIR
+```
+
 `SileroVAD` uses `models/snakers4_silero-vad`. On this PC, the native Opus/FFmpeg checks pass. If Smart App Control blocks Gemini's native `grpcio` `cygrpc` extension, set `BUNO_LLM=GeminiOpenAILLM` in the ignored `server/.env` and rerender. This uses Google's OpenAI-compatible Gemini REST endpoint, not a new final voice, and avoids the blocked native gRPC module. Do not disable or bypass Smart App Control.
 
 ### 4. Point ESP-A (`buno-mind`) at the server
@@ -92,9 +99,17 @@ Edit `server/.env`:
 
 Then re-run `python server/render_config.py` and restart the server. Google documents streaming and function calling on its OpenAI-compatible endpoint: <https://ai.google.dev/gemini-api/docs/openai>.
 
-## Switching Bangla ASR to Groq Whisper
+## Switching ASR (GeminiASR / OpenaiASR / GroqASR)
 
-In `server/data/.config.yaml` (or the template) set `selected_module.ASR: GroqASR` and put a real `GROQ_API_KEY` in `server/.env` before rendering. Both options use Whisper; neither uses SenseVoice.
+Edit `server/.env`:
+
+| `BUNO_ASR` | Meaning |
+|---|---|
+| `GeminiASR` (default) | Gemini multimodal audio transcription via `generateContent` using `GEMINI_API_KEY` and `GEMINI_MODEL`; handles Bangla + English in the same request. |
+| `OpenaiASR` | OpenAI Whisper (`ASR_MODEL`, default `whisper-1`) via `OPENAI_API_KEY`; requires OpenAI API credits. |
+| `GroqASR` | Groq Whisper (`whisper-large-v3-turbo`) via `GROQ_API_KEY`. |
+
+Then re-run `python server/render_config.py` and restart the server. Docker Compose mounts `server/asr_providers/{buno_gemini.py,gemini_asr_core.py}` read-only into the container; source runs need `python server/install_asr_provider.py`. Never select SenseVoice/FunASR for Bangla.
 
 ## Voice selection and tuning
 
@@ -118,11 +133,13 @@ Samples and a factual generation report are written to `docs/voice_samples/clone
 
 With no Wi-Fi, local wake-word detection, expressions, touch/reflex behavior, and pre-recorded main-voice phrases continue; cloud conversation and fresh TTS do not. The phrase-bank recording list and M10 follow-up are in `docs/STATUS.md`.
 
-## Current local status (2026-12-17)
+## Current local status (2026-12-21)
 
-- `server/render_config.py` and the config template are built and covered by host tests (`tools/tests/test_server_config.py`).
-- The F-drive OpenVoice V2 runtime extracts all four approved language/role tone colors for the local voice adapter; sample generation is documented above. This does not constitute a subjective voice-quality approval or a passed G3 test.
-- **Windows source-server startup is verified:** the F-drive Opus/FFmpeg prerequisites pass, and `BUNO_LLM=GeminiOpenAILLM` starts without importing `grpcio`/`cygrpc`. The server listened on ports 8000/8003 and logged `ws://192.168.1.102:8000/xiaozhi/v1/`. **Live local mic/speaker E2E, accuracy, and latency have NOT yet been run.** Do not copy, display, or commit an existing `server/.env`.
+- `server/render_config.py`, the config template, the Gemini ASR core/adapter, and the provider installer are covered by host tests (`tools/tests/test_server_config.py`, `tools/tests/test_gemini_asr.py`).
+- **F-drive runtime restored (no `C:` installs):** OpenVoice venv at `F:\Buno-Tools\OpenVoice\.venv` (V2 converter checkpoint loaded, all approved tone colors), XiaoZhi server venv at `F:\Buno-Tools\xiaozhi-esp32-server\main\xiaozhi-server\.venv`, plus staged `opus.dll`/`ffmpeg.exe`. The source server starts with `BUNO_LLM=GeminiOpenAILLM` (no `grpcio`/`cygrpc`) and `GeminiASR`, listens on ports `8000`/`8003`, and returns OTA at `http://192.168.1.6:8003/xiaozhi/ota/` with WebSocket `ws://192.168.1.6:8000/xiaozhi/v1/`.
+- **Live component checks (not a G3 pass):** Gemini text replies through the server provider returned real English and Bangla replies (~1.3-2.4 s); `BunoVoice` returned non-empty `audio/mpeg` from OpenVoice for English (23,196 bytes, 2.90 s) and Bangla (33,018 bytes, 4.13 s); `GeminiASR` (`gemini-3.5-flash-lite`) transcribed English and Bangla reference clips and TTS outputs correctly through the upstream provider wrapper (4.6-7.1 s per clip). **Physical ESP-A mic/speaker E2E, G3 accuracy/latency evaluation, and provider-profile tests on hardware remain pending.**
+- **OpenAI Whisper live ASR is blocked:** the OpenAI key authenticates (`/v1/models` HTTP 200) but transcription returns HTTP 429 `insufficient_quota` (`credit_balance_exhausted`). GeminiASR is the main ASR and does not need OpenAI credits; do not claim Whisper was verified. Optional Groq Whisper needs a `GROQ_API_KEY`.
+- The F-drive OpenVoice V2 runtime extracts all four approved language/role tone colors; this does not constitute a subjective voice-quality approval or a passed G3 test. Do not copy, display, or commit `server/.env`.
 - Report any startup errors from `docker compose logs -f` or `python app.py` so we can fix them.
 
 ## Security Rules

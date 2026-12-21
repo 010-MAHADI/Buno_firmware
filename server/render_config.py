@@ -30,6 +30,7 @@ DEFAULTS = {
     "BUNO_LLM": "GeminiLLM",
     "GEMINI_MODEL": "gemini-3.5-flash-lite",
     "OPENAI_MODEL": "gpt-4o-mini",
+    "BUNO_ASR": "GeminiASR",
     "ASR_MODEL": "whisper-1",
     "GROQ_API_KEY": "",
     "BUNO_VOICE": "main",
@@ -56,6 +57,7 @@ DEFAULTS = {
 
 REQUIRED = ("GEMINI_API_KEY", "OPENAI_API_KEY")
 ALLOWED_LLM = ("GeminiLLM", "GeminiOpenAILLM", "OpenAILLM")
+ALLOWED_ASR = ("GeminiASR", "OpenaiASR", "GroqASR")
 ALLOWED_VOICES = ("main", "secondary")
 ALLOWED_VOICE_ENGINES = ("openvoice",)
 VOICE_REFERENCE_FILES = {
@@ -207,6 +209,8 @@ def render_template(template_text: str, env: dict[str, str]) -> str:
             raise ValueError(f"Missing {key}: set it in server/.env (copy server/.env.example)")
     if (env.get("BUNO_LLM") or "GeminiLLM") not in ALLOWED_LLM:
         raise ValueError(f"BUNO_LLM must be one of {', '.join(ALLOWED_LLM)}")
+    if (env.get("BUNO_ASR") or "GeminiASR") not in ALLOWED_ASR:
+        raise ValueError(f"BUNO_ASR must be one of {', '.join(ALLOWED_ASR)}")
     validate_voice_settings(env)
 
     def replace(match: re.Match[str]) -> str:
@@ -244,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
     # Never print secret values.
     print(
         f"Wrote {args.output} (secrets redacted, lan_ip={env.get('PC_LAN_IP')}, "
-        f"llm={env.get('BUNO_LLM')})"
+        f"llm={env.get('BUNO_LLM')}, asr={env.get('BUNO_ASR')})"
     )
     return 0
 

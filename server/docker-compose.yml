@@ -18,3 +18,6 @@ services:
       - TZ=Asia/Dhaka
     volumes:
       - ./data:/opt/xiaozhi-esp32-server/data
+      # Clean-room Gemini ASR provider (mounted read-only; no upstream files changed)
+      - ./asr_providers/buno_gemini.py:/opt/xiaozhi-esp32-server/core/providers/asr/buno_gemini.py:ro
+      - ./asr_providers/gemini_asr_core.py:/opt/xiaozhi-esp32-server/core/providers/asr/gemini_asr_core.py:ro

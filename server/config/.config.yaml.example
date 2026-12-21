@@ -30,9 +30,9 @@ enable_stop_tts_notify: false
 
 selected_module:
   VAD: SileroVAD
-  # Bangla ASR: OpenAI Whisper (`OpenaiASR`). Never use SenseVoice/FunASR for Bangla.
-  # Optional alternative: GroqASR (also Whisper large-v3-turbo) — change ASR below.
-  ASR: OpenaiASR
+  # Bangla + English ASR: GeminiASR (Gemini multimodal audio transcription, default).
+  # Never use SenseVoice/FunASR for Bangla. Whisper alternatives: OpenaiASR or GroqASR.
+  ASR: ${BUNO_ASR}
   LLM: ${BUNO_LLM}             # GeminiLLM (default), GeminiOpenAILLM (REST/no gRPC), or OpenAILLM (GPT)
   VLLM: GeminiVLLM
   TTS: BunoVoice
@@ -46,13 +46,23 @@ prompt: |
   Never claim physical capabilities you do not currently have.
 
 ASR:
+  # Clean-room provider from server/asr_providers/ installed into the local server.
+  GeminiASR:
+    type: buno_gemini
+    api_key: ${GEMINI_API_KEY}
+    base_url: https://generativelanguage.googleapis.com/v1beta
+    model_name: "${GEMINI_MODEL}"
+    prompt: "Transcribe the speech in this audio exactly in its original language (Bangla or English). Return only the transcribed text, with no explanation."
+    timeout: 60
+    max_output_tokens: 512
+    output_dir: tmp/
   OpenaiASR:
     type: openai
     api_key: ${OPENAI_API_KEY}
     base_url: https://api.openai.com/v1/audio/transcriptions
     model_name: ${ASR_MODEL}
     output_dir: tmp/
-  # Optional Whisper via Groq. To use: set selected_module.ASR: GroqASR and fill GROQ_API_KEY in server/.env.
+  # Optional Whisper via Groq. To use: set BUNO_ASR=GroqASR and fill GROQ_API_KEY in server/.env, then re-render.
   GroqASR:
     type: openai
     api_key: ${GROQ_API_KEY}
