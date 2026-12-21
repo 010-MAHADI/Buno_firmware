@@ -10,6 +10,7 @@
 #include "buno/link.h"
 #include "buno/link_display.h"
 #include "buno/protocol_gen.h"
+#include "buno/provider.h"
 
 #include <cstdio>
 #include <driver/gpio.h>
@@ -133,8 +134,10 @@ public:
         display_ = new buno::LinkDisplay();
         InitializeSafePins();
         InitializeButtons();
+        buno::Provider::GetInstance().ApplyOnBoot();
         buno::Link::GetInstance().Start(0, 5, 0);
         buno::Link::GetInstance().RegisterMcpTools();
+        buno::Provider::GetInstance().RegisterMcpTools();
     }
 
     virtual Led* GetLed() override {
