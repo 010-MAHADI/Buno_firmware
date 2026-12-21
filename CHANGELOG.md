@@ -2,13 +2,14 @@
 
 All notable changes to the Buno project are documented in this file.
 
-## [Unreleased] — M7 Two-Mic DOA Plan and M6 Camera Deferral (2026-12-21)
+## [Unreleased] — M7 Two-Mic DOA and M6 Camera Deferral (2026-12-21)
 
 ### Changed
 - Deferred M6 camera/face implementation at the user's request; G8 remains pending and is not passed.
 - Updated the microphone design from four sensors to two INMP441 units at the left/right headphone-circle positions. GPIO6/I2S0 remains the left mono AFE input; GPIO15/I2S1 slave captures the right mic for left/right DOA. GPIO5/4 clocks and all GPIO assignments remain unchanged.
 - Updated coding, pin, prototype, product, decision, board, and status documentation. The visual pin PDF is still v1.2 and needs manual regeneration; it was not edited.
-- M7 firmware implementation and synthetic host tests are still in progress at this documentation checkpoint. No G1 pass or release tag.
+- Added ESP-A I2S1 slave capture and `doa_logic.h`: normalized cross-correlation searches ±8 samples with provisional 0.55 confidence cutoff; low-confidence/boundary results are ignored, and two consecutive stable blocks trigger `GAZE_SET` (left `-10`, right `+10`, center `0`). GPIO6 remains the mono XiaoZhi AFE/wake-word/ASR path.
+- Added synthetic delayed-stereo host cases and [M7_HARDWARE_TEST.md](./docs/M7_HARDWARE_TEST.md). Local `tools/tests` passed 73 tests with 11 Windows App Control skips; the new harness compiled but Windows blocked its execution. Protocol/clip checks passed. ESP-IDF build and GitHub CI are pending because the two M7 commits remain local; no hardware test/G1 pass or release tag.
 
 ## [Unreleased] — Milestone M5: Self-Hosted Server, Gemini ASR, and Provider Switch (2026-12-21)
 

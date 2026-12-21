@@ -1,7 +1,7 @@
 # Buno Project Status
 
-**Current Milestone:** `M7` (two-mic left/right DOA coding; G1 hardware test pending)
-**Active Phase:** M5 software/CI is green on the pushed baseline. M6 camera/face implementation is deferred by user request; G8 remains pending. M7 is active: two INMP441 microphones at the left/right headphone-circle positions, no pin-number changes. Hardware tests and G1 are NOT passed. The visual pin PDF is still v1.2 and must be manually regenerated to reflect the updated two-mic wiring; no PDF source/editor is available in this workspace.
+**Current Milestone:** `M7` (two-mic left/right DOA implemented locally; CI and G1 hardware test pending)
+**Active Phase:** M5 software/CI is green on the pushed baseline. M6 camera/face implementation is deferred by user request; G8 remains pending. M7 adds two INMP441 microphones at the left/right headphone-circle positions without changing GPIO assignments. M7 commits `6c32e87` and `bfb64b6` are local and unpushed; GitHub CI and the ESP-IDF build remain pending. Hardware tests and G1 are NOT passed. The visual pin PDF is still v1.2 and must be manually regenerated to reflect the updated two-mic wiring; no PDF source/editor is available in this workspace.
 **Last Updated:** 2026-12-21
 
 ## Gate Status (G1–G8)
@@ -11,7 +11,7 @@
 | G1 | ESP-A 2-mic capture + left/right DOA | Pending (M7 hardware test) | M0 uses 1 mic on `GPIO 6`; synthetic host tests do not pass G1 |
 | G2 | A↔B UART1 921,600 link soak + lip-sync | Started; M4 soak pending | `HELLO`, 5 Hz `HEARTBEAT` + state hash, `PING/PONG`, `STATE_SYNC`, 1.5s safe state, `B_RESET`/`A_RESET`; M2 adds `EXPR_SET`/`GAZE_SET`/`BRIGHTNESS`/`SPEAKING_STATE` and 30 Hz `MOUTH_LEVEL` with 100 ms stale-drop; M4 mapped `CLIP_PLAY`/`SOUND_REQ` still needs hardware soak |
 | G3 | Bangla/English cloud server accuracy ≥85% | Pending (M5) | PC component checks passed: `GeminiASR` (default) transcribed EN/BN reference + TTS audio through the upstream wrapper (4.6-7.1 s), Gemini REST text replies worked (~1.3-2.4 s), OpenVoice TTS returned valid MP3. Physical ESP-A mic/speaker E2E and representative accuracy/latency/target evaluation are NOT run; OpenAI Whisper is blocked by credits. |
-| G4 | ESP-A concurrent workload 30 min | Pending (M6 camera portion deferred) | Camera workload remains untested |
+| G4 | ESP-A concurrent workload 30 min | Pending (M7 hardware test; M6 camera portion deferred) | 2-mic + AFE/TTS workload is untested; camera workload remains deferred |
 | G5 | INA226 power budget measurement | Pending (M8) | — |
 | G6 | Mobility ballast walk test (350–400g) | Pending (M9) | — |
 | G7 | Charging/Qi/thermal test (IP2312 + dock) | Pending (M10) | — |
@@ -21,7 +21,9 @@
 
 - **M6 camera/face:** explicitly skipped/deferred at the user's request. No camera code or G8 test is included; G8 remains pending, not passed.
 - **M7 microphone design:** two INMP441 microphones at the left/right headphone-circle positions. GPIO6/I2S0 is left and remains the mono XiaoZhi AFE/wake-word/ASR stream; GPIO15/I2S1 slave is right for left/right DOA. GPIO5/4 shared clocks and every GPIO number remain unchanged.
-- **M7 implementation:** in progress. Synthetic host testing and CI/build verification are not yet recorded here. Physical capture, mic alignment, gaze response, and G1 remain pending.
+- **M7 implementation:** ESP-A I2S1 slave RX captures GPIO15 right-mic blocks; the existing GPIO6 left mono stream remains the AFE/wake-word/ASR input. Mean-normalized cross-correlation searches ±8 samples (confidence ≥0.55); low-confidence/boundary results do not update gaze, and two consecutive stable blocks are required before `GAZE_SET` (`x=-10` left, `+10` right, `0` center). These parameters are provisional pending physical calibration.
+- **M7 host verification:** `tools/tests` ran 73 tests successfully with 11 Windows App Control skips; the new DOA harness compiled but its executable was blocked, so the synthetic cases still need CI/Linux execution. Protocol and clip-generation checks passed. `idf.py` is unavailable locally, and GitHub CI is pending because the commits remain unpushed. The separate XiaoZhi tooling suite also cannot be validated in this Windows environment (local compiler lacks C++23, cJSON headers are absent, and some temporary-directory cleanup hit Windows file locks).
+- **M7 hardware:** physical capture, channel alignment, acoustic classification, gaze response, and 30-minute stability remain pending. See [M7_HARDWARE_TEST.md](./M7_HARDWARE_TEST.md); G1 is not passed.
 - **Pin document sync:** `Plans/Buno_Pin_Diagram.md` v1.3, `Plans/Buno_Coding_Plan.md` v2.3, and `config.h` are updated. `Plans/Buno_Pin_Diagram_Visual.pdf` remains v1.2 and needs manual regeneration.
 
 ## Milestone Progress
