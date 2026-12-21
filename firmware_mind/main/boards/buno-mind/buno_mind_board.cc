@@ -152,7 +152,8 @@ public:
             AUDIO_I2S_GPIO_BCLK,
             AUDIO_I2S_GPIO_WS,
             AUDIO_I2S_GPIO_DOUT,
-            AUDIO_I2S_GPIO_DIN);
+            AUDIO_I2S_GPIO_DIN,
+            BUNO_I2S1_GPIO_DIN);
         return &audio_codec;
     }
 
