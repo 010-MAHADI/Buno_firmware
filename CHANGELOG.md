@@ -2,6 +2,20 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Milestone M5: Self-Hosted Server, Gemini ASR, and Provider Switch (2026-12-21)
+
+### Added & Changed
+- Added ESP-A `CUSTOM` <-> `OFFICIAL` provider profile switching via `provider_logic.h` and `buno/provider.{h,cc}` with NVS storage (`buno_provider: profile/custom_url`), URL validation, `wifi.ota_url` write, stale `websocket`/`mqtt` cache clearing, boot apply, and MCP tools `self.buno.get_provider` / `self.buno.set_provider` (optional reboot). Added `tools/tests/test_m5_provider.py`; no upstream XiaoZhi files modified. Pushed as `ca3921b`; CI run `50756925428` green.
+- Bumped both firmware versions to `0.6.0` (`2ed0041`); no `v0.6.0` tag.
+- Changed the server default TTS URL to `http://127.0.0.1:8765/tts` (`3a0c110`, CI `50756868694`) and default Gemini model to `gemini-3.5-flash-lite` (`cc3712d`, CI `50761299479`) after `gemini-2.5-flash` returned HTTP 404 to new users.
+- Made Gemini multimodal ASR the default server ASR: added clean-room `server/asr_providers/gemini_asr_core.py` + `buno_gemini.py` (inline audio to Gemini `generateContent`; API key in `x-goog-api-key` header), `server/install_asr_provider.py` (installs only the two provider files into the local upstream checkout; Compose mounts them read-only), `BUNO_ASR=GeminiASR` rendering, and host tests `tools/tests/test_gemini_asr.py` plus updated `server_config` tests. `OpenaiASR` and `GroqASR` remain selectable; SenseVoice/FunASR remain forbidden. Committed as `438db70`; `dbc6042` stubs `requests` in the adapter test because CI's host-test image does not install the upstream server dependency.
+- Restored the local PC runtime under `F:\Buno-Tools` with no `C:` package installs: OpenVoice venv with V2 converter checkpoint, XiaoZhi server venv with upstream requirements + CPU torch/torchaudio, and verified `opus.dll`/`ffmpeg.exe` staged in the venv `Scripts`. Updated `server/README.md`, `docs/M5_SERVER_TEST.md`, `docs/UPSTREAM_PIN.md`, and `docs/LICENSES.md`.
+
+### Verified
+- Full host suite: 72 tests, all non-skipped passed (11 compiled C/C++ harnesses skipped locally due to Windows App Control; CI executes them). Protocol and clip checks up to date; `laptop_mind.py --self-test` and `fake_body.py --self-test` pass. CI run `50794510241` passed `Host Tests`, `Build ESP-A`, and `Build ESP-B` (run `50794035810` failed only because the CI host-test image lacks `requests`; fixed by `dbc6042`).
+- Live PC component checks (NOT a G3 or hardware pass): source server listened on ports `8000`/`8003`, OTA returned 200 at `http://192.168.1.6:8003/xiaozhi/ota/` with WebSocket `ws://192.168.1.6:8000/xiaozhi/v1/`; Gemini REST text replies worked (~1.3-2.4 s); OpenVoice `BunoVoice` returned valid English/Bangla MP3 (23,196 / 33,018 bytes; 2.90 / 4.13 s); configured `GeminiASR` (`gemini-3.5-flash-lite`) transcribed English/Bangla reference clips and TTS outputs through the upstream wrapper (4.6-7.1 s per clip).
+- OpenAI Whisper (`whisper-1`) live ASR is blocked by OpenAI account credits (HTTP 429 `insufficient_quota`, `credit_balance_exhausted`); not claimed as verified. Physical M1–M5 hardware tests, G2 soak, G3 accuracy/latency evaluation, and provider-switch hardware checks remain pending.
+
 ## [Unreleased] — Milestone M4: Expression, Mood, Clips, Sound, and Lip-Sync (2026-12-20)
 
 ### Added & Changed
