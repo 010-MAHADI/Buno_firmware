@@ -1,13 +1,13 @@
 # Buno — Pin Diagram (text)
 
-**Version 1.2 · 2026-12-15 · সিদ্ধান্ত: Mahadi**
+**Version 1.3 · 2026-12-21 · দুই-মাইক wiring update**
 
 এই ফাইলটা হলো Buno-র সব wiring-এর লেখা সংস্করণ: ESP-র কোন pin থেকে তার গিয়ে
 কোন sensor/module-এর কোন pin-এ লাগবে, সব এখানে ধাপে ধাপে দেওয়া আছে।
 
-> **তিন ফাইলের নিয়ম:** এই ফাইল, `Buno_Pin_Diagram_Visual.pdf` (ছবি, v1.2) আর
-> `Buno_Coding_Plan.md` (§5 ESP-A pin, §6.1 ESP-B pin) — তিনটার pin হুবহু এক।
-> কোনো pin বদলালে তিনটাই একসাথে বদলাতে হবে, নাহলে wiring-এ ভুল হবে।
+> **তিন ফাইলের নিয়ম:** GPIO assignment এই text map, `Buno_Pin_Diagram_Visual.pdf`
+> ও `Buno_Coding_Plan.md`-এ এক হতে হবে। Text map/config এখন v1.3/v2.3; visual
+> PDF v1.2-কে manual-ভাবে regenerate করতে হবে, কারণ এটি এখনো পুরোনো mic wiring দেখায়.
 
 ## চূড়ান্ত সিদ্ধান্ত (2026-12-15, Mahadi)
 
@@ -27,6 +27,9 @@
   default, GPT switchable; বাংলা + English; custom voice)। BACKUP = official
   XiaoZhi server, শুধু English, কখনো default নয়।
 - **Environment sensor BMP280** (temperature + pressure, humidity নেই)।
+- **ESP-A microphones:** two INMP441 at the left/right headphone-circle positions.
+  GPIO6/I2S0 RX is left and remains the mono AFE input; GPIO15/I2S1 slave RX is
+  right and is paired for left/right DOA. GPIO5/4 clocks are unchanged.
 
 ## কোন code কোন board-এ যাবে
 
@@ -97,7 +100,7 @@ GND  GND  19  20  21  47  48  45  0  35  36  37  38  39  40  41  42  2  1  RX  T
 │ ESP-A 'MIND' (voice+vision+cloud)    │   │ ESP-B 'BODY' (display+sensor+servo)│
 │ UPLOAD → firmware_mind/              │   │ UPLOAD → firmware_body/            │
 │                                      │   │                                    │
-│ 4× INMP441 mic    MAX98357A amp      │   │ 1.54" ST7789 display   I2C bus     │
+│ 2× INMP441 mic    MAX98357A amp      │   │ 1.54" ST7789 display   I2C bus     │
 │ I2S0+I2S1         + 3W speaker       │   │ SPI                    (GPIO8/9)   │
 │                                      │   │                                    │
 │ USB camera সরাসরি   Wi-Fi, face      │   │ TTP223 touch           4× MG90S    │
@@ -142,9 +145,9 @@ Power আসে **'COM' USB-C port** দিয়ে (5V rail থেকে pigta
 | T12 | 18 | UART1 RX ← B-র TX (17), 1kΩ series |
 | T13 | 17 | UART1 TX → B-র RX (18), 1kΩ series |
 | T14 | 16 | AMP_SD (amp on/mute) |
-| T15 | 15 | I2S1 data in — LEFT + RIGHT mic |
+| T15 | 15 | I2S1 data in — RIGHT mic |
 | T16 | 7 | I2S0 data out → amp DIN |
-| T17 | 6 | I2S0 data in — FRONT + BACK mic |
+| T17 | 6 | I2S0 data in — LEFT mic; mono AFE input |
 | T18 | 5 | I2S BCLK (mic + amp সবার clock) |
 | T19 | 4 | I2S WS / LRCLK |
 | T20 | RST | ← B-র GPIO4 (A_RESET) |
@@ -172,20 +175,22 @@ Power আসে **'COM' USB-C port** দিয়ে (5V rail থেকে pigta
 | B21 | TX (43) | console/flash — ব্যবহার নয় |
 | B22 | GND | ground |
 
-## ESP-A — Microphone (INMP441 ×4) + Amplifier (MAX98357A)
+## ESP-A — Microphones (2× INMP441) + Amplifier (MAX98357A)
 
-I2S0 হলো master (BCLK GPIO5, WS GPIO4): FRONT+BACK mic ঢোকে, amp-এ শব্দ বেরোয়।
-I2S1 slave হিসেবে একই clock শোনে: LEFT+RIGHT mic ঢোকে।
+I2S0 হলো master (BCLK GPIO5, WS GPIO4): বাম mic GPIO6-এ এবং amp-এ শব্দ বেরোয়।
+I2S1 slave একই clock শোনে: ডান mic GPIO15-এ। দুই mic আলাদা DIN-এ যুক্ত; GPIO
+assignment বদলায়নি। I2S0-এর mono PCM XiaoZhi AFE/wake-word/ASR-এ যায়; I2S1
+শুধু left/right direction estimation-এ ব্যবহৃত হয়।
 
 | ESP-A pin | কোথায় যাবে | Module-এর pin |
 |---|---|---|
-| 3V3 (T21) | mute switch হয়ে → 4 mic-এর | VDD |
+| 3V3 (T21) | mute switch হয়ে → দুই mic-এর | VDD |
 | GND (T1) | সব mic + amp-এর | GND |
 | 5V rail (power board) | amp-এর (+100µF +100nF module-এর কাছে) | VIN |
-| GPIO5 (T18) BCLK | 4 mic + amp সবার | SCK (mic) / BCLK (amp) |
-| GPIO4 (T19) WS | 4 mic + amp সবার | WS (mic) / LRC (amp) |
-| GPIO6 (T17) I2S0 DIN | FRONT + BACK mic দুটোরই | SD |
-| GPIO15 (T15) I2S1 DIN | LEFT + RIGHT mic দুটোরই | SD |
+| GPIO5 (T18) BCLK | দুই mic + amp সবার | SCK (mic) / BCLK (amp) |
+| GPIO4 (T19) WS | দুই mic + amp সবার | WS (mic) / LRC (amp) |
+| GPIO6 (T17) I2S0 DIN | বাম mic | SD |
+| GPIO15 (T15) I2S1 DIN | ডান mic | SD |
 | GPIO7 (T16) I2S0 DOUT | amp-এর | DIN |
 | GPIO16 (T14) AMP_SD | amp-এর (high = on, low = mute) | SD |
 
@@ -193,19 +198,18 @@ I2S1 slave হিসেবে একই clock শোনে: LEFT+RIGHT mic ঢ�
 
 | Mic | L/R pin কোথায় | Slot |
 |---|---|---|
-| FRONT | GND | left |
-| BACK | 3V3 | right |
-| LEFT | GND | left |
-| RIGHT | 3V3 | right |
+| বাম (GPIO6 / I2S0 RX) | GND | left |
+| ডান (GPIO15 / I2S1 RX) | GND | left |
 
 Amp-এর বাকি pin: **GAIN খালি রাখো** (9 dB), **OUT+ / OUT−** → 3W 4Ω speaker।
 
-কেন এভাবে: INMP441 অব্যবহৃত slot-এ tri-state থাকে, তাই **দুটো mic এক তার
-ভাগ করে** নিতে পারে। সব mic + amp একই BCLK/WS ভাগ করে বলে সব channel
-sample-synchronous। Amp-এর VIN 5V rail থেকে (peak ~0.65A), 3V3 pin থেকে কখনোই না।
+দুই mic আলাদা data input-এ, mono left slot-এ চলে; একই BCLK/WS ব্যবহার করে।
+I2S1 slave আগে enable হবে, তারপর I2S0 master; actual sample alignment ও
+direction classification G1 hardware test-এ যাচাই করতে হবে। Amp-এর VIN 5V rail
+থেকে (peak ~0.65A), 3V3 pin থেকে কখনোই না।
 BCLK/WS তার সমান লম্বা আর ছোট (<10 cm) রাখো; mic গুলো পরস্পর থেকে ≥5 cm দূরে;
 speaker-এর box sealed, mic থেকে দূরে। Stage 1 (M0)-তে শুধু FRONT mic লাগবে,
-I2S1 আসবে M7-তে।
+Stage 1 (M0)-তে শুধু একটি mic লাগবে; দ্বিতীয় mic এবং I2S1 M7-তে যুক্ত হবে।
 
 ## ESP-A — Camera (সরাসরি 'USB' Type-C port-এ)
 
@@ -241,7 +245,7 @@ breakout + 5V P-FET switch (GPIO14 = CAM_EN) — তখন AI-কে জান�
 
 | Switch-এর pin | কোথায় যাবে |
 |---|---|
-| pole1 common | 4 mic-এর VDD |
+| pole1 common | দুই mic-এর VDD |
 | pole1 'ON' contact | 3V3 (T21) |
 | pole2 common | GPIO1 (B19) MIC_MUTE sense |
 | pole2 'MUTED' contact | GND |

@@ -2,24 +2,24 @@
 
 **মেইন ফাইল:** `Buno_plan.md`
 **এই ফাইল:** **Phase 0a (ESP-A risk spike) + Phase 1 (ESP-B body)**-এর সম্পূর্ণ বিস্তারিত পরিকল্পনা — স্ক্র্যাচ থেকে কী করতে হবে, কেন করতে হবে, কীভাবে করতে হবে।
-**Version:** 3.1 — 2026-12-15 (v2.2 coding + v1.2 pin sync)। Buno এখন দুটো ESP32-S3 দিয়ে চলবে: **ESP-A "Mind"** (`firmware_mind`: XiaoZhi fork + `buno-mind` + `main/buno/`) আর **ESP-B "Body"** (`firmware_body`: নিজস্ব ESP-IDF project `buno-body`)। চূড়ান্ত pin map: `Buno_Pin_Diagram.md`, `Buno_Pin_Diagram_Visual.pdf`, এবং `Buno_Coding_Plan.md`। এই ফাইলে Phase 0a/M0-তে ESP-A-র ঝুঁকি যাচাই আর Phase 1-এ ESP-B body বানানো — যেখানে laptop script (`tools/laptop_mind.py`) ESP-A-র ভূমিকা নেবে।
+**Version:** 3.2 — 2026-12-21 (v2.3 coding + v1.3 text pin map)। Buno এখন দুটো ESP32-S3 দিয়ে চলবে: **ESP-A "Mind"** (`firmware_mind`: XiaoZhi fork + `buno-mind` + `main/buno/`) আর **ESP-B "Body"** (`firmware_body`: নিজস্ব ESP-IDF project `buno-body`)। দুইটি INMP441 বাম/ডান headphone-circle-এ; M6 camera user request-এ deferred, G8 pending। Visual pin PDF v1.2-কে manual regenerate করতে হবে।
 
 ---
 
 ## ১. Goal — এই ধাপে আমরা কী বানাচ্ছি, কেন বানাচ্ছি
 
 ### ১.১ Goal (এক লাইনে)
-Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে audio, বাংলা cloud আর camera-র ঝুঁকিগুলো যাচাই করা; Phase 1-এ দ্বিতীয় ESP32-S3 (ESP-B) দিয়ে Buno-র **কাজ করা body** বানানো — মুখে এক্সপ্রেশন দেখাবে, স্পর্শ/ঝাঁকুনি ও পরিবেশ তথ্য নিয়ে প্রতিক্রিয়া দেবে, ESP-A না থাকলেও নিজে idle animation চালাবে — কোনো হাঁটাচলা বা মোবাইল অ্যাপ ছাড়াই। ESP-B প্রথম দিন থেকেই **final body controller** হিসেবে বানানো হবে, যাতে Phase 1-এর firmware Final-এও অক্ষত থাকে।
+Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে দুই-mic audio/DOA ও বাংলা cloud ঝুঁকি যাচাই করা; Phase 1-এ দ্বিতীয় ESP32-S3 (ESP-B) দিয়ে Buno-র **কাজ করা body** বানানো — মুখে এক্সপ্রেশন দেখাবে, স্পর্শ/ঝাঁকুনি ও পরিবেশ তথ্য নিয়ে প্রতিক্রিয়া দেবে, ESP-A না থাকলেও নিজে idle animation চালাবে — কোনো হাঁটাচলা বা মোবাইল অ্যাপ ছাড়াই। M6 camera/G8 আপাতত deferred। ESP-B প্রথম দিন থেকেই **final body controller** হিসেবে বানানো হবে।
 
 ### ১.২ কেন আগে Prototype, কেন এইভাবে?
 - **দুটো chip, দুটো দায়িত্ব:** একটা chip-এ Wi-Fi/TLS, wake-word, camera আর display একই দুই core আর PSRAM bandwidth-এর জন্য লড়ে; flash write cache stall করে display/audio-তে glitch আনে; আর crash বা Wi-Fi stall হলে reflex-ও থেমে যায়। দুটো chip এই সমস্যাগুলো আলাদা করে দেয় — EMO-জাতীয় robot-ও একাধিক chip ব্যবহার করে।
 - **ESP-B আগে পাকা করা:** display, expression, touch, IMU, gas, reflex — এগুলো ESP-B-তেই থাকবে final-এও। Phase 1-এ laptop script ESP-A-র ভূমিকা নেবে final protocol দিয়েই, তাই আসল ESP-A এলে ESP-B firmware বদলাতে হবে না।
-- **ESP-A-র ঝুঁকি আগে যাচাই (Phase 0a):** 4-mic capture, বাংলা cloud, camera compatibility আর একসাথে সব workload চলা — এগুলো gate (G1, G3, G8, আগাম G4) দিয়ে আগেই প্রমাণ করতে হবে, full build-এর পরে না।
+- **ESP-A-র ঝুঁকি আগে যাচাই (Phase 0a):** 2-mic left/right capture ও DOA, বাংলা cloud আর একসাথে workload — G1/G3/আগাম G4 দিয়ে যাচাই হবে। Camera/G8 এখন M6-তে deferred।
 - **ঝুঁকি কমানো:** একসাথে সবকিছু (camera + servo + AI) করলে কোনটা ভাঙল বোঝা যায় না। এক ধাপে একটা জিনিস।
 - **EMO-র আদলে:** EMO-ও প্রথমে core (wake-word, face, touch, idle) পাকা করেছিল, তারপর vision/mobility যোগ করেছে। আমরাও সেই পথেই যাচ্ছি।
 
 ### ১.৩ এই ধাপ শেষে সফল মানে কী? (Done Criteria)
-- **Phase 0a:** G1 (audio/DOA), G3 (বাংলা/English cloud) আর G8 (camera) gate পাস, আর আগাম G4 (ESP-A workload) যাচাই।
+- **Phase 0a:** G1 (2-mic left/right audio/DOA), G3 (বাংলা/English cloud), আর আগাম G4 যাচাই। G8 camera test M6 deferred; pass দাবি নয়।
 - **Phase 1:** **৩৬টা base expression** চোখে-মুখে দেখায় (৩৬ × ৩ × ৫ = ৫৪০ preset addressable), transition smooth, ≥২৫ fps average।
 - মাথায় হাত বুলালে খুশি হয়, ঝাঁকালে বিরক্ত/অবাক হয়, পরিবেশ sensor থেকে BMP280 reading আসে — §৭.৩-এর (Final plan) সব reflex reaction কাজ করে।
 - Laptop script-এর সাথে final protocol-এ চলে; G2 link test পাস (আসল ESP-A + ESP-B দিয়েও)।
@@ -67,7 +67,7 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে audio
 |---|---|---|
 | Board | ESP32-S3 N16R8 DevKitC-1  | দ্বিতীয় ESP32-S3 N16R8 DevKitC-1  |
 | Wi-Fi/BT | ব্যবহার হবে (শুধু Wi-Fi) | **ব্যবহার হবে না**, compile-ও হবে না |
-| Audio | 4× INMP441 (I2S0 master RX+TX duplex + I2S1 slave RX), MAX98357A + 3 W speaker, 16 kHz mono s16 | নেই |
+| Audio | 2× INMP441 (left GPIO6/I2S0 master RX+TX duplex; right GPIO15/I2S1 slave RX), MAX98357A + 3 W speaker, 16 kHz mono s16 AFE input | নেই |
 | Vision | camera, face detect/recognize, ArUco dock marker (পরে), photo | নেই |
 | Brain logic | XiaoZhi stack (`xiaozhi-esp32-server` main / `xiaozhi.me` backup), mood/behavior engine, skill (alarm/timer/reminder/to-do/weather/games/smart home), conversation memory, XiaoZhi provisioning, offline phrase bank (M10 assets), ESP-A-র OTA আর ESP-B-তে OTA forward | নেই (কিন্তু ESP-B নিজে idle behavior animate করে) |
 | Display | নেই | 1.54″ ST7789 240×240, expression engine, clip player, overlay |
@@ -88,7 +88,7 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে audio
 | # | Component | Spec | দাম (যাচাই করা) |
 |---|---|---|---|
 | A1 | ESP32-S3 | N16R8 DevKitC-1 | **আগে থেকেই আছে — কিনতে হবে না** |
-| A2 | Microphone ×4 | INMP441, I2S digital MEMS | ৳230 × 4 = **৳920** (VoltH BD) — এখনই ৪টাই কিনবে |
+| A2 | Microphone ×2 | INMP441, I2S digital MEMS | ৳230 × 2 = **৳460** (VoltH BD) |
 | A3 | Amplifier | MAX98357A, I2S DAC + Class-D amp | **৳210** (IoTNest BD) |
 | A4 | Speaker | 4Ω 3W mini cavity | **৳85** (IoTNest BD) |
 | A5 | USB-A female breakout | Fallback-এর জন্য শুধু (প্রধান পথ: camera সরাসরি ESP-A-র `'USB'` Type-C port-এ) | দাম যাচাই হয়নি |
@@ -110,18 +110,18 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে audio
 | B11 | Power gauge | **INA226** module (I2C 0x40, ≤20 mΩ shunt) | কেনা হয়েছে |
 | B12 | Power (bench) | 5V 2A phone charger + USB-C cable | ঘরে থাকা |
 
-**মোট (যাচাই করা দামের item, এখন ৪ mic): ৳2,219** (delivery আলাদা)। আগের ২-mic হিসাব ৳1,759-এর চেয়ে **+৳460** বেশি, কারণ এখনই ৪টা mic কেনা হচ্ছে। বাদ থাকল: দ্বিতীয় ESP32-S3, USB-A breakout, USB-UART adapter, BME280, ToF, light, drop sensor, INA — এগুলোর দাম যাচাই হয়নি।
+**মোট (যাচাই করা দামের item, ২ mic): ৳1,759** (delivery আলাদা)। Camera/G8 deferred; camera হাতে আছে, এখন M6-তে কাজ হবে না। বাদ থাকল: দ্বিতীয় ESP32-S3, USB-A breakout, USB-UART adapter, BME280, ToF, light, drop sensor, INA — এগুলোর দাম যাচাই হয়নি।
 
 ### ৩.২ কেন এই পার্টসগুলোই? (Logical সিদ্ধান্ত)
 - **দুটো ESP32-S3 কেন:** এক chip-এ Wi-Fi/TLS + wake-word + camera + display প্রতিযোগিতা করে, flash write-এ glitch আসে, crash হলে reflex-ও থামে। দুটো chip-এ ESP-A stall হলেও ESP-B-র reflex আর মুখ চলতে থাকে। আর audio link দিয়ে পাঠাতেই হয় না — mic, speaker, cloud সব ESP-A-তেই।
 - **INMP441, MAX4466 না:** MAX4466 analog — ESP32-র ADC-তে Wi-Fi-র শব্দ (hiss) ঢোকে, voice recognition খারাপ হয়। INMP441 digital I2S — পরিষ্কার, 24-bit, STT/cloud AI-এর জন্য সঠিক।
-- **৪টা mic কেন, এখনই ৪টাই কেনা:** ১টা mic-এ শুধু জোরে/আস্তে বোঝা যায়, দিক বোঝা যায় না। ২টা mic-এ শুধু বাম/ডান। ৪টা mic চারদিকে (সামনে, পেছনে, বামে, ডানে) বসালে ৩৬০° দিক (DOA) বোঝা যায়। Bench-এ প্রথমে ২টা mic দিয়ে I2S full-duplex প্রমাণ করা যায়, কিন্তু কেনা হবে ৪টাই — এক batch থেকে, যাতে gain মেলে।
+- **দুই mic-ই final M7 design:** headphone-এর দুই circle-এ বাম/ডান INMP441। GPIO6/I2S0-এর বাম mic mono AFE input; GPIO15/I2S1 slave-এর ডান mic cross-correlation DOA-তে জোড়া হবে। ফল শুধু left/right, 360° বা angular accuracy নয়।
 - **Camera সিদ্ধান্ত (G8):** হাতে থাকা USB UVC camera-র chip আর full-speed support নিশ্চিত না। ESP32-S3-র UVC host driver-এর শর্ত: USB 1.1 full-speed compatible camera, MJPEG output, isochronous endpoint max packet ≤ 512, bandwidth < 4 Mbps (iso) / < 8.8 Mbps (bulk); প্রকাশিত example-এ 800×480@15 fps (bulk) বা 480×320@15 fps (iso) পর্যন্ত পাওয়া গেছে। Planning-এ **480×320** ধরতে হবে, 720p bonus। G8 fail করলে ESP-A-তেই DVP OV2640/OV5640 fallback।
 - **Display touch না:** মুখ দেখানোই কাজ, input voice + touch + IMU দিয়ে হবে। Touch display ৳700–1,950, non-touch ৳495 — একই resolution, টাকা বাঁচে।
 - **MPU6050 clone কেন চলবে:** shake/movement-এর জন্য নির্ভুলতা দরকার নেই, শুধু ত্বরণের পরিবর্তন ধরতে পারলেই হবে।
 - **Reflex sensor কেন ESP-B-তে:** edge/obstacle-এর সিদ্ধান্ত দ্রুত নিতে হয় — ESP-A-র উত্তরের অপেক্ষা করা যাবে না। Reflex sensor সব ESP-B-তে, ESP-A-তে শুধু camera/cloud/memory/সিদ্ধান্ত।
 
-### ৩.৩ Pin Plan — দুটো বোর্ডের (চূড়ান্ত v1.2 — উৎস: `Buno_Pin_Diagram.md` + `Buno_Pin_Diagram_Visual.pdf`)
+### ৩.৩ Pin Plan — দুটো বোর্ডের (text map v1.3; visual PDF v1.2 manual update pending)
 
 দুটো বোর্ডেই এড়াবে: GPIO 0 (BOOT), 3, 45, 46 (strapping), 35–37 (octal PSRAM), 43/44 (UART0 console/CH343P `'COM'`), 48 (on-board RGB LED)। Buzzer ও MQ-2 নেই।
 
@@ -150,8 +150,8 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে audio
 |---|---|---|
 | 5 | I2S BCLK | I2S0 master output; I2S1 slave-এর input হিসেবেও routed |
 | 4 | I2S WS | একই |
-| 6 | I2S0 DIN (RX) | mic সামনে (L/R=GND) + পেছনে (L/R=3V3) |
-| 15 | I2S1 DIN (RX, slave) | mic বামে (L/R=GND) + ডানে (L/R=3V3) |
+| 6 | I2S0 DIN (RX) | বাম mic (L/R=GND; mono AFE input) |
+| 15 | I2S1 DIN (RX, slave) | ডান mic (L/R=GND; DOA input) |
 | 7 | I2S0 DOUT (TX) | MAX98357A DIN (একই I2S0 port: full duplex) |
 | 16 | AMP_SD | amp on/mute (high=on, low=mute) |
 | 17 / 18 | UART1 TX / RX → ESP-B-র link | 1 kΩ series resistor |
@@ -163,7 +163,7 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে audio
 
 Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তার < 15 cm, GND-র সাথে twisted।
 
-**I2S মূল সমাধান (ESP-A):** I2S0 **full-duplex, একটাই port-এ mic + amp** (একটাই master, একটাই clock — দুই master এক pin চালায় না)। I2S1 **slave RX** — I2S0-র BCLK/WS শুনে (slave-এর নিজের clock নেই, তাই clock fight হয় না), শুধু ২য় mic জোড়ার data নেয়। Start order: আগে I2S1 slave চালু, তারপর I2S0 master। Boot-এ speaker-এ click বাজিয়ে ৪ mic-এর offset/gain calibrate করবে (G1 gate)।
+**I2S মূল সমাধান (ESP-A):** I2S0 **full-duplex**-এ বাম mic + amp চালায়; I2S1 **slave RX** shared BCLK/WS-এ ডান mic capture করে। Start order: আগে I2S1 slave, তারপর I2S0 master। GPIO6-এর mono channel XiaoZhi AFE-তে থাকবে; দুই channel-এর cross-correlation DOA-তে ব্যবহৃত হবে। Synthetic host test hardware sync বা G1 প্রমাণ করে না।
 
 ### ৩.৪ Power ও Safety (Prototype)
 - **Prototype battery-তে চলবে না — 5V 2A charger (bench)।** Native USB port camera-র জন্য ব্যবহৃত হলে ESP-A-কে তার UART/CP2102 port দিয়ে power দেবে। Amp-এর VIN 5V দিলে জোরে বাজবে।
@@ -236,7 +236,7 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 
 ### ৫.১ দ্বিভাষিক কথোপকথন (বাংলা + ইংরেজি) — ESP-A + cloud
 - **কী:** বাংলায় বললে বাংলায়, ইংরেজিতে বললে ইংরেজিতে উত্তর।
-- **কীভাবে:** 4 mic → ESP-A (DOA + mono mix) → cloud। Default path: Opus-encoded utterance এক call-এ Gemini-তে, persona prompt সহ structured JSON ফিরবে। Fallback: cloud STT (Google Cloud Speech-to-Text bn-BD/en-US), তারপর text LLM-এ।
+- **কীভাবে:** 2 mic (GPIO6 mono AFE input + GPIO15 DOA channel) → ESP-A → cloud। Default path: Opus-encoded mono utterance এক call-এ Gemini-তে, persona prompt সহ structured JSON ফিরবে। Fallback: cloud STT (Google Cloud Speech-to-Text bn-BD/en-US), তারপর text LLM-এ।
 - **বাংলা সত্যিটা:** offline বাংলা speech recognition v1-এ নেই — **cloud STT/TTS-ই ভরসা**। Offline শুধু wake-word, touch, portal button, phrase bank (~60–150 Bangla/English phrase, Opus/ADPCM-এ flash/SD-তে) আর optional কয়েকটা fixed English command (ESP-SR MultiNet **[VERIFY]**)।
 - **Done:** বাংলা প্রশ্নে বাংলা উত্তর, ইংরেজিতে ইংরেজি উত্তর — ১০টা প্রশ্নে ৮টায় সঠিক (Gate G3: ৫০টা আসল utterance-এ intent accuracy ≥৮৫%)।
 
@@ -274,9 +274,9 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 - Accelerometer-এর মান 2g-র বেশি হলে ঝাঁকুনি ধরা হবে। হাতে তুললে = কৌতূহলী চোখ, উল্টো করলে = মাথা ঘোরা expression + "আমাকে নামাও!" শব্দ (`SOUND_REQ`), ঝাঁকালে = বিরক্ত। Free-fall-এ servo off, `SERVO_EN` low — ESP-A-কে জানানোর আগেই।
 - MPU6050-র I2C address 0x68 — ESP-B bus-এ ToF 0x29, BH1750 0x23, BMP280 0x76, INA226 0x40 — আলাদা address, conflict নেই।
 
-### ৫.১০ ৪ মাইক্রোফোন — দিক বোঝা (DOA) — ESP-A
-- ৪টা INMP441 মাথার চারদিকে (সামনে, পেছনে, বামে, ডানে)। শব্দের সময়ের পার্থক্য (GCC-PHAT, দুটো orthogonal pair-এ) থেকে ESP-A কোণ বের করবে (লক্ষ্য ±৩০°, G1 gate) আর নিজেই ESP-B-কে `GAZE_SET` পাঠাবে — DOA link দিয়ে যাবে না।
-- **Bench-এ প্রথমে ২টা mic** (I2S0 full-duplex loopback), তারপর ৪টা — pin map প্রথম দিন থেকেই ৪ mic-এর জন্য ready, কেনাও হবে ৪টাই।
+### ৫.১০ দুই মাইক্রোফোন — left/right DOA — ESP-A
+- দুইটি INMP441 headphone-এর বাম/ডান circle-এ। GPIO6/I2S0 left stream mono হিসেবে wake-word/ASR-এ যাবে; GPIO15/I2S1 slave right stream-এর সাথে normalized cross-correlation করে left/right direction নির্ণয় হবে। ESP-A দিক বদলালে `GAZE_SET` পাঠায়; DOA link message হিসেবে যায় না।
+- দুই mic থেকে শুধু left/right classification; 360° bearing বা ±30° accuracy দাবি নয়। Synthetic stereo host test হবে; real capture alignment, confidence threshold ও acoustic accuracy G1 hardware test pending।
 - **Echo/barge-in v1 half-duplex:** Buno কথা বলার সময় mic uplink pause থাকবে; মাথায় touch করলে speech interrupt হবে। Speaker reference দিয়ে AEC (ESP-SR) v2 experiment **[VERIFY multi-mic support]**।
 - Speaker থেকে mic দূরে রাখবে, volume ৬০–৭০%-এর বেশি না।
 
@@ -336,10 +336,10 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 ## ৮. বানানোর ধাপ (Build Order — একটার পর একটা)
 
 **Phase 0a — ESP-A risk spike (২–৩ সপ্তাহ):**
-১. **Audio (G1):** ২ mic → ৪ mic capture I2S0 + I2S1 slave, audio বাজানোর সময়; boot calibration click; ৮ দিক থেকে clap/speech — DOA ±৩০°।
+১. **Audio (G1):** GPIO6/I2S0 left + GPIO15/I2S1 slave right capture; host-এ synthetic delayed stereo দিয়ে left/right classification। Parts এলে দুই দিক থেকে audio দিয়ে hardware sync, continuous capture ও gaze verify হবে; G1 এখনো pending।
 ২. **বাংলা cloud (G3):** ৫০টা আসল Bangla + English utterance দুটো cloud path-এ — intent accuracy ≥৮৫%।
-৩. **Camera (G8):** আগে PC-তে camera check (MJPEG, ছোট packet alternate setting আছে কিনা), তারপর ESP32-S3-তে enumerate + 480×320 MJPEG স্থির stream + 40/60/80 cm-এ recognition test।
-৪. **আগাম workload (G4):** wake-word/AFE + 4-mic capture + Wi-Fi TLS upload + TTS playback + camera 2 fps face detect একসাথে ৩০ মিনিট।
+৩. **Camera (G8):** M6 user request-এ deferred; এখন camera test বা implementation নয়। পরে G8 test হবে।
+৪. **আগাম workload (G4):** wake-word/AFE + 2-mic capture + Wi-Fi TLS upload + TTS playback ৩০ মিনিট; camera 2 fps workload M6/G8 deferred থাকা পর্যন্ত pending।
 
 **Phase 1 — ESP-B body (৪–৬ সপ্তাহ):**
 ৫. **Display একা:** ST7789-এ "Hello Buno" + চোখ আঁকা।
@@ -358,18 +358,18 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 
 | Gate | Test | Pass |
 |---|---|---|
-| **G1 Audio (ESP-A)** | 4-mic capture I2S0 + I2S1 slave, audio বাজানোর সময়; boot self-calibration; ৮ দিক থেকে clap/speech | Calibration-এর পর channel misalignment ≤1 sample; DOA ±৩০° (≥৮/১০ trial); ৩০ মিনিট glitch নেই |
+| **G1 Audio (ESP-A)** | 2-mic capture GPIO6/I2S0 + GPIO15/I2S1 slave, audio বাজানোর সময়; left/right source test | Host synthetic left/right tests verify the estimator only; hardware must verify capture alignment, left/right classification and 30-minute stability. G1 remains pending until then. |
 | **G2 Link A↔B** | UART 921,600 soak, kill-A আর kill-B test, lip-sync test | ৩০ মিনিট, frame loss ≤0.1%, command-to-display latency p99 <10 ms, audio–mouth offset ≤ ~50 ms; ESP-A kill করলে ESP-B ≤১.৫ s-এ safe state-এ যায় আর idle animation চালায়; ESP-A ESP-B-র loss ≤৩ s-এ ধরে |
 | **G3 Bangla/English cloud** | ৫০টা আসল utterance দুটো cloud path-এ | বেছে নেওয়া path-এ intent accuracy ≥৮৫%; end-to-end latency মাপা |
-| **G4 ESP-A workload** | Wake-word/AFE + 4-mic capture + Wi-Fi TLS upload + TTS playback + camera 2 fps face detect একসাথে, ৩০ মিনিট | Audio glitch নেই, free heap stable, CPU/PSRAM headroom মাপা; fallback: fps কমানো, recognition শুধু on-demand, DVP camera, পরে ESP32-P4 **[VERIFY]** |
-| **G8 Camera** | (1) ESP32-S3-তে enumerate; (2) স্থির 480×320 MJPEG ≥10–15 fps, ১০ মিনিট; (3) ৩ জনের recognition 40/60/80 cm-এ | (1)–(2) fail → DVP OV2640/OV5640 ESP-A-তে; (3) fail → এই camera detection/gaze-এ, recognition-এ 65–90° DVP; recognition লক্ষ্য ≥৯০% @40 cm, ≥৭০% @60 cm |
+| **G4 ESP-A workload** | Wake-word/AFE + 2-mic capture + Wi-Fi TLS upload + TTS playback, ৩০ মিনিট; camera load M6 deferred | Audio glitch নেই, free heap stable, CPU/PSRAM headroom মাপা; camera portion remains pending with M6/G8 |
+| **G8 Camera** | M6 user request-এ deferred; কোনো camera test এখন করা হবে না | Pending; no G8 pass claim |
 | — | Display-তে ৩৬ base expression স্পষ্ট, ≥২৫ fps average, ৫৪০ preset addressable | ✓ |
 | — | Touch-এ জাগে, বাঁদিকে ডাকলে বাঁদিকে তাকায় | ✓ |
 | — | ঝাঁকালে / উল্টো করলে আলাদা reaction; low-battery display alert | ✓ |
 | — | ESP-A না থাকলেও ESP-B blink/saccade/breathing/sleep নিজে চালায় | ✓ |
 | — | ২ ঘণ্টা টানা চললে crash হয় না, free heap stable | ✓ |
 
-**G1 fail করলে fallback:** ২ mic + camera/IMU দিয়ে সামনে-পেছনে বোঝা, বা ES7210 4-channel TDM ADC + analog mic **[VERIFY]** — ৪ mic জোর করে চালানো যাবে না।
+**G1 fail করলে:** mono GPIO6 AFE path বজায় থাকবে, gaze update বন্ধ থাকবে; অন্য microphone/ADC architecture শুধু নতুন hardware decision-এর পর।
 
 ---
 
@@ -382,7 +382,7 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 - **বাংলা TTS-এর মান:** cloud TTS-এর বাংলা সবসময় নিখুঁত না — ছোট বাক্য ভালো শোনায়, লম্বা বাক্য ভেঙে বলবে। Azure bn-BD / Google-Gemini Bengali availability, accent, quota, price **[VERIFY]**।
 - **Gemini quota:** free API-তে দৈনিক limit আছে — বেশি প্রশ্ন করলে থেমে যাবে, offline phrase bank তখন কাজ করবে। API key কখনো code/log-এ দেবে না।
 - **Mic feedback:** speaker জোরে বাজলে mic নিজের শব্দ ধরবে — দূরত্ব + volume ৬০–৭০% + half-duplex v1 (§৫.১০)।
-- **I2S1 slave misalignment:** G1-র সবচেয়ে বড় ঝুঁকি — start-order + self-calibration দিয়ে ধরা হবে, না হলে fallback।
+- **I2S1 slave misalignment:** G1-র সবচেয়ে বড় ঝুঁকি — slave-first start order ও confidence gating আছে; actual sample lag মেপে hardware G1-তে verify করতে হবে। Low confidence বা ±8-sample boundary হলে firmware gaze update করবে না; automatic self-calibration এখনো নেই।
 - **দুই বোর্ড desync / একটা crash:** সাতটা sync নিয়ম, heartbeat, reset line, G2 দিয়ে সামলানো হবে। ESP-B-র OTA ESP-A হয়ে fail করলে dual slot + rollback।
 - **Pin plan bench-test হয়নি:** কাগজের plan — wiring-এর আগে বোর্ডের ছাপা pinout মিলিয়ে নেবে।
 - **Clone MPU6050:** shake-এর জন্য ঠিক, নির্ভুল angle-এর জন্য original লাগতে পারে।

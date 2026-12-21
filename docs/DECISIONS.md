@@ -1,6 +1,6 @@
 # Locked Engineering Decisions (`docs/DECISIONS.md`)
 
-All decisions below are locked by Mahadi and mirrored in `Plans/Buno_Coding_Plan.md`, `Plans/Buno_Pin_Diagram.md`, and `Plans/Buno_Pin_Diagram_Visual.pdf`.
+All decisions below are locked by Mahadi and mirrored in `Plans/Buno_Coding_Plan.md`, `Plans/Buno_Pin_Diagram.md`, and `Plans/Buno_Pin_Diagram_Visual.pdf`. The visual pin PDF is currently v1.2 and needs manual regeneration to match the two-microphone decision below.
 
 | Date | Area | Decision | Notes |
 |---|---|---|---|
@@ -15,3 +15,4 @@ All decisions below are locked by Mahadi and mirrored in `Plans/Buno_Coding_Plan
 | 2026-12-15 | Drop Sensors | 4× bare `TCRT5000L` on `GPIO 39, 40, 41, 42` | Each needs `220Ω` (IR LED) + `10kΩ` (collector pull-up). |
 | 2026-12-15 | Removed Parts | Buzzer and MQ-2 removed | No pins assigned. |
 | 2026-12-15 | Camera Wiring | Plugs directly into ESP-A native `'USB'` Type-C port (`GPIO 19/20`), `USB-OTG` pad closed on ESP-A only, power via `'COM'` pigtail | `GPIO 14` remains spare (`CAM_EN` only if falling back to DVP/USB-A breakout). |
+| 2026-12-21 | ESP-A Microphones | Two `INMP441`, left/right at the headphone-circle positions; GPIO6/I2S0 RX left, GPIO15/I2S1 slave RX right; BCLK GPIO5 and WS GPIO4 shared | GPIO assignments unchanged. GPIO6 mono PCM remains the AFE/wake-word/ASR input; I2S1 right channel is used for left/right DOA and gaze. No 360-degree direction claim. |

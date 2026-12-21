@@ -6,15 +6,17 @@
 
 > এই ফাইলটাই Buno প্রজেক্টের **মেইন / রুট ফাইল**। এখানে শুধু মূল পরিকল্পনার সারাংশ থাকবে — প্রতিটা ধাপের বিস্তারিত আলাদা ফাইলে থাকবে, নিচে যার নাম দেওয়া আছে।
 >
-> **Version:** 3.1 — 2026-12-15 (v2.2 coding + v1.2 pin sync)। Buno এখন **দুটো ESP32-S3 N16R8 DevKitC-1** দিয়ে চলবে — **ESP-A "Mind"** (`firmware_mind`: XiaoZhi fork + `buno-mind` + `main/buno/`) আর **ESP-B "Body"** (`firmware_body`: নিজস্ব ESP-IDF project `buno-body`, display, sensor, servo, reflex)। আগের মিনি-কম্পিউটার brain বাদ: সেটা প্রয়োজনের চেয়ে ভারী, গরম আর বেশি power খেত, boot হতে দশকের সেকেন্ড লাগত, আর USB-র জন্য বাড়তি adapter/hub লাগত। দুটো chip থাকলে Wi-Fi/cloud-এর ঝামেলা reflex-কে থামাতে পারে না, আর audio কোনো link দিয়ে পাঠাতেই হয় না। সব firmware **ESP-IDF v6.x (`release/v6.1`)** C/C++-এ, আর custom "Buno" wake-word এখনো open item **[VERIFY]**। Pin-এর চূড়ান্ত উৎস: `Buno_Pin_Diagram.md`, `Buno_Pin_Diagram_Visual.pdf`, এবং `Buno_Coding_Plan.md`।
+> **Version:** 3.2 — 2026-12-21 (v2.3 coding + v1.3 text pin map sync)। Buno এখন **দুটো ESP32-S3 N16R8 DevKitC-1** দিয়ে চলবে — **ESP-A "Mind"** (`firmware_mind`: XiaoZhi fork + `buno-mind` + `main/buno/`) আর **ESP-B "Body"** (`firmware_body`: নিজস্ব ESP-IDF project `buno-body`, display, sensor, servo, reflex)। আগের মিনি-কম্পিউটার brain বাদ: সেটা প্রয়োজনের চেয়ে ভারী, গরম আর বেশি power খেত, boot হতে দশকের সেকেন্ড লাগত, আর USB-র জন্য বাড়তি adapter/hub লাগত। দুটো chip থাকলে Wi-Fi/cloud-এর ঝামেলা reflex-কে থামাতে পারে না, আর audio কোনো link দিয়ে পাঠাতেই হয় না। সব firmware **ESP-IDF v6.x (`release/v6.1`)** C/C++-এ, আর custom "Buno" wake-word এখনো open item **[VERIFY]**। Pin-এর text map: `Buno_Pin_Diagram.md`; visual PDF v1.2 manual update pending।
 
 ---
 
 ## Prototype Plan
 
+**বর্তমান M6 সিদ্ধান্ত:** camera/face implementation user request-এ deferred; G8 pending। M7-তে দুই-mic left/right DOA চালু হচ্ছে। Text pin map v1.3; visual PDF v1.2 manual update pending।
+
 ### প্রথম ধাপ (Phase 0a + Phase 1: Body)
 
-**নীতি:** `Buno_Coding_Plan.md` অনুযায়ী **Milestone M0–M10** ধরে এগোব (আগে **M0**-তে ESP-A `buno-mind` XiaoZhi stock assistant + ESP-B `buno-body` board-test, তারপর M1–M10 ধরে link, expression, sensor/reflex, বাংলা server G3, camera G8, 4-mic DOA G1, power G5, gait G6, OTA/dock G7)। `tools/laptop_mind.py` দিয়ে ESP-B একাও test করা যায় — final protocol দিয়েই। আসল ESP-A এলে laptop-এর জায়গায় সেটা বসবে, ESP-B firmware বদলাতে হবে না।
+**নীতি:** `Buno_Coding_Plan.md` অনুযায়ী **Milestone M0–M10** ধরে এগোব (আগে **M0**-তে ESP-A `buno-mind` XiaoZhi stock assistant + ESP-B `buno-body` board-test, তারপর M1–M5, M6 camera deferred, M7 two-mic left/right DOA G1, power G5, gait G6, OTA/dock G7)। `tools/laptop_mind.py` দিয়ে ESP-B একাও test করা যায় — final protocol দিয়েই। আসল ESP-A এলে laptop-এর জায়গায় সেটা বসবে, ESP-B firmware বদলাতে হবে না।
 
 ১. **দ্বিভাষিক কথোপকথন (ESP-A + cloud):** বাংলা ও ইংরেজিতে ভয়েসে কথা বলতে ও বুঝতে পারবে। বাংলা STT/TTS cloud-এ; offline-এ wake-word, touch আর phrase bank।
 ২. **ডিসপ্লে এক্সপ্রেশন ও ইমোজি (ESP-B):** স্ক্রিনে বিভিন্ন ইমোশনাল এক্সপ্রেশন ও অ্যানিমেশন দেখাবে (হ্যাপি, স্যাড, থিংকিং, সারপ্রাইজড, স্লিপি ইত্যাদি — **৩৬ base × ৩ intensity × ৫ modifier = ৫৪০ preset**, procedural, কোনো stored image না)। "জীবন্ত" ভাবটা আসবে মূলত হাতে বানানো ~১৫০টা animation clip থেকে।
@@ -25,7 +27,7 @@
 ৭. **ভয়েস কন্ট্রোল ও নেভিগেশন (ESP-A, overlay ESP-B-তে):** ভয়েস কমান্ড দিয়ে রোবটের ফিচার স্ক্রল করা, ভলিউম কমানো বা সেটিংস কন্ট্রোল করা যাবে।
 ৮. **ভয়েস গেমস (ESP-A):** ভয়েস কমান্ডের মাধ্যমে সহজ কিছু মিনি গেম (যেমন — ট্রিভিয়া, কুইজ, রক-পেপার-সিজার) খেলা যাবে।
 ৯. **মোশন ও ঝাঁকুনি রিঅ্যাকশন (ESP-B):** MPU6050 সেন্সরের মাধ্যমে রোবটকে হাতে তুললে, উল্টো করলে বা ঝাঁকালে EMO-র মতো আলাদা এক্সপ্রেশন ও সাউন্ড দেবে।
-১০. **৪ মাইক্রোফোন (ডিরেকশন ডিটেকশন) (ESP-A):** চারদিকে ৪টি INMP441 mic থাকবে — শব্দ কোন দিক থেকে এলো (৩৬০°) বুঝে ESP-A ESP-B-কে সেদিকে তাকাতে বলবে (`GAZE_SET`)। DOA হিসাব ESP-A-তেই হবে। Bench-এ প্রথমে ২টা mic দিয়ে শুরু করা যায়, কিন্তু ৪-mic wiring প্রথম দিন থেকেই ready থাকবে; fixed pin plan Final plan-এ আছে।
+১০. **২ মাইক্রোফোন (বাম/ডান direction detection) (ESP-A):** headphone-এর দুই circle-এ দুইটি INMP441। GPIO6/I2S0-এর বাম mic এক mono channel হিসেবে wake-word/ASR-এ যাবে; GPIO15/I2S1 slave-এর ডান mic-এর সাথে cross-correlation করে ESP-A বাম/ডান দিক নির্ণয় করে ESP-B-কে `GAZE_SET` পাঠাবে। এটি 360° বা নির্দিষ্ট কোণ মাপার দাবি নয়; G1 hardware test pending।
 ১১. **টাচ সেন্সর (আদর করা) (ESP-B):** রোবটের মাথায় বা উপরের অংশে টাচ করলে (TTP223) খুশি হবে ও আদরের এক্সপ্রেশন দেবে।
 ১২. **ডেইলি লাইফ ফিচার (ESP-A):** NTP থেকে লাইভ সময়/তারিখ সিঙ্ক, অ্যালার্ম সেট করা, টাইমার, রিমাইন্ডার এবং টু-ডু লিস্ট ইত্যাদি। ESP-A-র I2C-তে optional DS3231 RTC থাকলে offline-এও অ্যালার্ম চলবে।
 ১৩. **অটো Idle মোড ও পাওয়ার স্ট্যাটাস (ESP-B animation/battery, ESP-A policy):** ব্যবহার না করলে নিজে থেকেই চোখ পিটপিট করবে, হাই তুলবে বা ঘুমিয়ে পড়বে; লো-ব্যাটারি হলে স্ক্রিনে সতর্কবার্তা দেখাবে। ESP-A না থাকলেও ESP-B নিজে idle animation চালিয়ে যাবে।
@@ -42,7 +44,7 @@ ESP-A-র আসল firmware: touch-to-talk থেকে wake-word, cloud কথ
 
 ### তৃতীয় ধাপ (Phase 3: Vision & Camera)
 
-১. **ক্যামেরা ইন্টিগ্রেশন — camera ESP-A-তে।** হাতে থাকা USB Type-C UVC camera (720P, 120° wide-angle) আগে **G8 gate**-এ যাচাই হবে: ESP32-S3-র USB host-এ enumerate হয় কিনা, 480×320 MJPEG স্থিরভাবে চলে কিনা, আর 40/60/80 cm দূরত্বে face recognition কতটা হয়। G8 fail করলে fallback হলো ESP-A-তেই **DVP OV2640/OV5640 camera** (65–90° lens)।
+১. **ক্যামেরা ইন্টিগ্রেশন — camera ESP-A-তে (M6 deferred)।** User request অনুযায়ী এখন implementation/test হবে না; পরে হাতে থাকা USB Type-C UVC camera (720P, 120° wide-angle) G8 gate-এ যাচাই হবে। G8 fail করলে fallback হলো ESP-A-তেই **DVP OV2640/OV5640 camera** (65–90° lens)।
 ২. **ফেস রিকগনিশন ও মেমোরি:** ESP-A-তে on-device (ESP-DL/ESP-WHO) পরিচিত মানুষের মুখ চিনে মনে রাখতে পারবে এবং নাম ধরে ডাকতে পারবে (সর্বোচ্চ ১০ জন)। 120° lens-এ দূরে মুখ ছোট হয়ে যায়, তাই recognition নির্ভরযোগ্য শুধু কাছাকাছি (~40–50 cm) — এটা estimate, G8-তে মাপা হবে।
 ৩. **লাইভ ভিশন অ্যানালাইসিস:** ২–৪ fps-এ বিশ্লেষণ — মুখ, gaze following, বাধা। আগুন/বিপদ/গ্যাস শনাক্ত করা হবে না — Buno কোনো safety device না।
 ৪. **ভয়েস কমান্ডে ছবি তোলা:** ছবি তুলতে বললে ছবি তুলে ESP-A-তে (flash/SD) সেভ করবে ও display-তে প্রিভিউ দেখাবে (`IMG_*` message দিয়ে)।
@@ -55,7 +57,7 @@ ESP-A-র আসল firmware: touch-to-talk থেকে wake-word, cloud কথ
 
 **ESP-A bench (Phase 0a):**
 ১. ESP32-S3 N16R8 DevKitC-1 (আগে থেকেই আছে)
-২. INMP441 I2S Microphone Module — **৪টি** (৳২৩০ × ৪ = ৳৯২০)
+২. INMP441 I2S Microphone Module — **২টি** (৳২৩০ × ২ = ৳৪৬০)
 ৩. MAX98357A I2S Amplifier Module (৳২১০)
 ৪. 3W 4 Ohm Mini Cavity Speaker (৳৮৫)
 ৫. (Camera সরাসরি ESP-A-র নিজের `'USB'` Type-C port-এ বসবে, `USB-OTG` pad close করে; USB-A female breakout শুধু fallback)
@@ -96,11 +98,11 @@ ESP-A-র আসল firmware: touch-to-talk থেকে wake-word, cloud কথ
 
 **ফাইনাল আর্কিটেকচার (সংক্ষেপে):**
 
-- **ESP-A "Mind" — ESP32-S3 N16R8 (হাতে থাকা DevKit):** Wi-Fi, cloud AI (Gemini), ৪ mic, speaker, wake-word, camera, face recognition, mood/personality engine, অ্যালার্ম, web portal। Local LLM নেই — EMO-র মতো cloud LLM (Gemini)।
+- **ESP-A "Mind" — ESP32-S3 N16R8 (হাতে থাকা DevKit):** Wi-Fi, cloud AI (Gemini), ২ mic, speaker, wake-word, deferred camera/face recognition, mood/personality engine, অ্যালার্ম, web portal। Local LLM নেই — EMO-র মতো cloud LLM (Gemini)।
 - **ESP-B "Body" — দ্বিতীয় ESP32-S3 N16R8 DevKit (কিনতে হবে):** display ও expression engine (`DISP_RES` GPIO14), touch, IMU, ToF, light, **BMP280** (temp+pressure, 0x76), ৪ bare TCRT5000L drop sensor, ৪ servo (সরাসরি GPIO 15/7/6/5 LEDC PWM), **INA226** (0x40), battery/power logic, সব reflex আর safe state। ESP-B-তে Wi-Fi/BT ব্যবহার হবে না, compile-ও হবে না। **SuperMini ফাইনালে থাকবে না।** ESP32-C3 শুধু optional extra node। **Buzzer আর MQ-2 বাদ।**
 - **সেন্সর ভাগ:** reflex sensor (ToF, light, IMU, drop, touch) আর environment sensor (BMP280) সব ESP-B-তে — edge/lift/fall-এর সিদ্ধান্ত ESP-B-ই নেবে, ESP-A-র উত্তরের অপেক্ষা করবে না। ESP-A-তে থাকবে camera, cloud, memory, সিদ্ধান্ত।
 - **ক্যামেরা:** ESP-A-তে — হাতে থাকা USB UVC camera সরাসরি ESP-A-র `'USB'` Type-C port-এ (`USB-OTG` pad close, `'COM'` port দিয়ে 5V), G8 gate-এ যাচাই হবে, fail করলে DVP OV2640/OV5640 fallback।
-- **মাইক্রোফোন — ৪টি, ESP-A-তে:** I2S0 full-duplex (mic জোড়া ১ + amp) + I2S1 slave (mic জোড়া ২) — কোনো clock pin দুই master share করছে না। DOA ESP-A-তেই হিসাব হবে, ESP-B শুধু `GAZE_SET` পাবে। Audio format 16 kHz mono s16, 20 ms frame।
+- **মাইক্রোফোন — ২টি, ESP-A-তে:** বাম mic GPIO6/I2S0, ডান mic GPIO15/I2S1 slave; BCLK GPIO5 ও WS GPIO4 shared। GPIO6-এর mono stream AFE/wake-word/ASR-এ যাবে; দুই mic cross-correlation থেকে left/right DOA হবে। ESP-B শুধু `GAZE_SET` পাবে। Audio format 16 kHz mono s16, 20 ms frame।
 - **দুই বোর্ডের link:** একটাই UART1, **921,600 baud**, COBS + CRC16, শুধু command আর event (< ~5 KB/s)। **এই link-এ কোনো audio যাবে না** — sound ESP-A বাজাবে, ESP-B reflex-এ `SOUND_REQ` পাঠাবে। Link-টা G2 gate-এ যাচাই হবে।
 - **হাঁটাচলা (M-stage):** M0 static, M1 lean/wiggle, M2a shuffle / ছোট চাকা দিয়ে behavior প্রমাণ, M2b ২ পা ৪ servo (শুধু G6 ballast gate পাসের পর), M3 edge/obstacle avoidance আর docking। Servo: **4× MG90S metal-gear + 2 spare**, সরাসরি ESP-B GPIO 15, 7, 6, 5-এ LEDC PWM দিয়ে (PCA9685 নেওয়া হচ্ছে না; servo 6–8টা হলে তখন যোগ হবে)। SG92R শুধু হালকা, ধাক্কা-খায়-না এমন অংশে (কান/মাথা) বা ওজন experiment-এ। ToF + drop sensor দিয়ে কিনারা এড়িয়ে চলা — EMO-র মতোই, কোনো SLAM/mapping না।
 - **ফেসিয়াল এক্সপ্রেশন:** ছবি জমিয়ে রাখা না — procedural animation, **৩৬ base × ৩ × ৫ = ৫৪০ preset**, তার উপর ~১৫০টা হাতে বানানো animation clip।

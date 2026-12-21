@@ -1,8 +1,8 @@
 /* ===== buno-mind (ESP-A) — Authoritative Pin Map =====
  * Must remain 100% identical to:
- *   - Plans/Buno_Pin_Diagram.md (v1.2)
- *   - Plans/Buno_Pin_Diagram_Visual.pdf (v1.2)
- *   - Plans/Buno_Coding_Plan.md (§5.1, v2.2)
+ *   - Plans/Buno_Pin_Diagram.md (v1.3)
+ *   - Plans/Buno_Pin_Diagram_Visual.pdf (manual update pending)
+ *   - Plans/Buno_Coding_Plan.md (§5.1, v2.3)
  */
 #ifndef _BOARD_CONFIG_H_
 #define _BOARD_CONFIG_H_
@@ -10,14 +10,14 @@
 #include <driver/gpio.h>
 #include <driver/uart.h>
 
-/* Audio: I2S0 full-duplex (INMP441 FRONT+BACK + MAX98357A) */
+/* Audio: I2S0 full-duplex (left INMP441 + MAX98357A); I2S1 slave captures right mic */
 #define AUDIO_INPUT_SAMPLE_RATE   16000
 #define AUDIO_OUTPUT_SAMPLE_RATE  16000
 #define AUDIO_I2S_GPIO_BCLK       GPIO_NUM_5
 #define AUDIO_I2S_GPIO_WS         GPIO_NUM_4
-#define AUDIO_I2S_GPIO_DIN        GPIO_NUM_6   /* M0: FRONT (L/R=GND); +BACK later */
+#define AUDIO_I2S_GPIO_DIN       GPIO_NUM_6   /* left mic (L/R=GND); mono AFE input */
 #define AUDIO_I2S_GPIO_DOUT       GPIO_NUM_7   /* MAX98357A DIN */
-#define BUNO_I2S1_GPIO_DIN        GPIO_NUM_15  /* M7: LEFT+RIGHT mics (I2S1 slave RX) */
+#define BUNO_I2S1_GPIO_DIN        GPIO_NUM_15  /* M7: right mic (I2S1 slave RX for DOA) */
 #define BUNO_AMP_SD_GPIO          GPIO_NUM_16  /* MAX98357A SD (high=on, low=mute) */
 
 /* Inter-board UART1 Link (921,600 baud, 1k series resistors) & Partner Reset */

@@ -1,21 +1,28 @@
 # Buno Project Status
 
-**Current Milestone:** `M5` (server/provider/voice software at `0.6.0`; M1–M5 hardware verification, G2 soak, and G3 live E2E pending)
-**Active Phase:** Software through M5 is implemented and pushed; CI is green through `dbc6042` (run `50794510241`: `Host Tests`, `Build ESP-A`, `Build ESP-B` passed). The F-drive OpenVoice/XiaoZhi server runtime was restored with no `C:` package installs; PC component checks passed for Gemini text, `GeminiASR` Bangla/English transcription, and OpenVoice TTS. Physical M1–M5 hardware tests, G2 UART soak, and G3 accuracy/latency are NOT passed. OpenAI Whisper live ASR is blocked by insufficient OpenAI credits; `GeminiASR` is the default. No `v0.5.0` or `v0.6.0` tag exists; G2 and G3 remain unpassed.
+**Current Milestone:** `M7` (two-mic left/right DOA coding; G1 hardware test pending)
+**Active Phase:** M5 software/CI is green on the pushed baseline. M6 camera/face implementation is deferred by user request; G8 remains pending. M7 is active: two INMP441 microphones at the left/right headphone-circle positions, no pin-number changes. Hardware tests and G1 are NOT passed. The visual pin PDF is still v1.2 and must be manually regenerated to reflect the updated two-mic wiring; no PDF source/editor is available in this workspace.
 **Last Updated:** 2026-12-21
 
 ## Gate Status (G1–G8)
 
 | Gate | Description | Status | Notes |
 |---|---|---|---|
-| G1 | ESP-A 4-mic capture + DOA ±30° | Pending (M7) | M0 uses 1 front mic (`GPIO 6`) first |
+| G1 | ESP-A 2-mic capture + left/right DOA | Pending (M7 hardware test) | M0 uses 1 mic on `GPIO 6`; synthetic host tests do not pass G1 |
 | G2 | A↔B UART1 921,600 link soak + lip-sync | Started; M4 soak pending | `HELLO`, 5 Hz `HEARTBEAT` + state hash, `PING/PONG`, `STATE_SYNC`, 1.5s safe state, `B_RESET`/`A_RESET`; M2 adds `EXPR_SET`/`GAZE_SET`/`BRIGHTNESS`/`SPEAKING_STATE` and 30 Hz `MOUTH_LEVEL` with 100 ms stale-drop; M4 mapped `CLIP_PLAY`/`SOUND_REQ` still needs hardware soak |
 | G3 | Bangla/English cloud server accuracy ≥85% | Pending (M5) | PC component checks passed: `GeminiASR` (default) transcribed EN/BN reference + TTS audio through the upstream wrapper (4.6-7.1 s), Gemini REST text replies worked (~1.3-2.4 s), OpenVoice TTS returned valid MP3. Physical ESP-A mic/speaker E2E and representative accuracy/latency/target evaluation are NOT run; OpenAI Whisper is blocked by credits. |
-| G4 | ESP-A concurrent workload 30 min | Pending (Phase 0a/M6) | — |
+| G4 | ESP-A concurrent workload 30 min | Pending (M6 camera portion deferred) | Camera workload remains untested |
 | G5 | INA226 power budget measurement | Pending (M8) | — |
 | G6 | Mobility ballast walk test (350–400g) | Pending (M9) | — |
 | G7 | Charging/Qi/thermal test (IP2312 + dock) | Pending (M10) | — |
-| G8 | USB UVC camera enumeration & recognition | Pending (M6) | — |
+| G8 | USB UVC camera enumeration & recognition | Pending (M6 deferred) | No camera implementation/test in this milestone |
+
+## M6/M7 Current Update
+
+- **M6 camera/face:** explicitly skipped/deferred at the user's request. No camera code or G8 test is included; G8 remains pending, not passed.
+- **M7 microphone design:** two INMP441 microphones at the left/right headphone-circle positions. GPIO6/I2S0 is left and remains the mono XiaoZhi AFE/wake-word/ASR stream; GPIO15/I2S1 slave is right for left/right DOA. GPIO5/4 shared clocks and every GPIO number remain unchanged.
+- **M7 implementation:** in progress. Synthetic host testing and CI/build verification are not yet recorded here. Physical capture, mic alignment, gaze response, and G1 remain pending.
+- **Pin document sync:** `Plans/Buno_Pin_Diagram.md` v1.3, `Plans/Buno_Coding_Plan.md` v2.3, and `config.h` are updated. `Plans/Buno_Pin_Diagram_Visual.pdf` remains v1.2 and needs manual regeneration.
 
 ## Milestone Progress
 

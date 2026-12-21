@@ -1,6 +1,6 @@
-# Buno — Coding Plan (v2.2)
+# Buno — Coding Plan (v2.3)
 
-তারিখ: 2026-12-15 · v2.2-এর হালনাগাদ: pin চূড়ান্ত (PDF-এর diagram-ই final: DISP_RES GPIO14, servo GPIO 15/7/6/5), PCA9685 নেওয়া হচ্ছে না, buzzer ও MQ-2 বাদ (Mahadi, 2026-12-15)। আগের হালনাগাদ: server সিদ্ধান্ত (নিজের server main, official backup), কেনা parts (BMP280/INA226/TCRT5000L) বসানো হয়েছে।
+তারিখ: 2026-12-21 · v2.3: M7-তে দুইটি INMP441 (বাম/ডান) ও I2S0/I2S1 capture; M6 camera user-request-এ defer, G8 pending। GPIO assignments অপরিবর্তিত। Pin text map v1.3-এ মেলানো হয়েছে; visual PDF v1.2 পুরোনো এবং manual regeneration দরকার।
 এই ফাইলে শুধু **coding**-এর কথা: কী বানাব, কোন code কোন board-এ যাবে, কোথা থেকে নেব, কীভাবে ধাপে ধাপে এগোব।
 Hardware ও পিনের বিস্তারিত আছে `Buno_Pin_Diagram.md` (text) আর `Buno_Pin_Diagram_Visual.pdf` (ছবি)-তে — তিন ফাইলের pin হুবহু এক, বদলালে তিনটাই একসাথে বদলাবে। Product plan আছে `Buno_plan.md`, `prototype_plan_phase_1.md`, `buno-final-goal-plan.md`-তে।
 
@@ -62,7 +62,7 @@ Hardware ও পিনের বিস্তারিত আছে `Buno_Pin_Dia
 - **বাংলা ASR:** server-এর default SenseVoice-এ বাংলা নেই — বদলে **Gemini বা Whisper**
   বসাতে হবে। Custom (EMO-ধাঁচের) voice server-এই বানানো হবে (বাংলা TTS + pitch processing)।
   মান G3 test-এ মাপা হবে। খরচের ধারণা: VPS ~৳600/মাস, API মাসে ~৳200–400 (estimate)।
-- **XiaoZhi-র AFE সাধারণত ১–২ mic channel নেয়।** আমাদের ৪ mic DOA আলাদা custom module হবে (M7)।
+- **XiaoZhi-র AFE সাধারণত ১–২ mic channel নেয়।** M7-তে AFE-কে GPIO6-এর একটি mono stream দেওয়া হবে; GPIO15-এর দ্বিতীয় stream শুধু দুই-মাইক left/right DOA-তে ব্যবহৃত হবে।
 
 ---
 
@@ -162,14 +162,14 @@ buno/                                   <- একটা monorepo
 ### ৫.১ `config.h` (পিন plan থেকে; AI এটাই ব্যবহার করবে)
 
 ```c
-// ===== buno-mind (ESP-A) — পিনের উৎস: Buno_Pin_Diagram.md (v1.2) =====
+// ===== buno-mind (ESP-A) — পিনের উৎস: Buno_Pin_Diagram.md (v1.3) =====
 #define AUDIO_INPUT_SAMPLE_RATE   16000
 #define AUDIO_OUTPUT_SAMPLE_RATE  16000      // duplex-এ ঘড়ি এক; পরে 24000 চেষ্টা করা যাবে
 #define AUDIO_I2S_GPIO_BCLK   GPIO_NUM_5     // I2S0 master, mic + amp
 #define AUDIO_I2S_GPIO_WS     GPIO_NUM_4
-#define AUDIO_I2S_GPIO_DIN    GPIO_NUM_6     // mic FRONT + BACK (I2S0 RX)
+#define AUDIO_I2S_GPIO_DIN    GPIO_NUM_6     // mic LEFT (I2S0 RX; mono AFE input)
 #define AUDIO_I2S_GPIO_DOUT   GPIO_NUM_7     // MAX98357A DIN (I2S0 TX)
-#define BUNO_I2S1_GPIO_DIN    GPIO_NUM_15    // mic LEFT + RIGHT (I2S1 slave RX) — M7 থেকে
+#define BUNO_I2S1_GPIO_DIN    GPIO_NUM_15    // mic RIGHT (I2S1 slave RX; DOA)
 #define BUNO_AMP_SD_GPIO      GPIO_NUM_16
 #define BUNO_LINK_UART        UART_NUM_1
 #define BUNO_LINK_TX_GPIO     GPIO_NUM_17    // -> B.RX(18), 1k সিরিজ
@@ -198,15 +198,15 @@ buno/                                   <- একটা monorepo
 | `mood` | mood/behavior engine (§৫.৪) | M4 |
 | `provider` | AI profile বদল (official ↔ নিজের server) | M5 |
 | `camera` + `face` | UVC ক্যামেরা (G8), ESP-DL/ESP-WHO মুখ চেনা, `faces` partition | M6 |
-| `doa` | ৪-mic capture + GCC-PHAT দিক-নির্ণয় | M7 |
+| `doa` | 2-mic capture + normalized cross-correlation, left/right gaze | M7 |
 | `ota_forward` | B-র firmware A দিয়ে পাঠানো | M10 |
 
 ### ৫.৩ Audio ধাপে ধাপে (ঝুঁকি কমাতে)
 
 1. **M0:** XiaoZhi-র stock duplex I2S codec, **১টা mic (front)** + amp। এতে প্রথম দিনেই কথা বলার assistant চলে।
-2. **M7:** custom codec: ৪ mic capture। **AFE-তে শুধু ১টা mono channel** (front বা front+back গড়) যাবে; ৪ channel আলাদা DOA module পড়বে। AFE কত channel নেয় **[VERIFY]**।
+2. **M7:** custom codec I2S1 slave আগে enable করে GPIO15 (right) capture করবে, এরপর existing I2S0 master-এর GPIO6 (left) capture চালু হবে। GPIO6-এর mono PCM stream আগের মতো AFE/wake-word/ASR-এ যাবে; দুই block-এর mean-normalized cross-correlation (±8-sample search, confidence ≥0.55) দিয়ে left/right নির্ণয় হবে। সীমার lag বা কম confidence হলে দিক `unknown`; একই দিকের দুই consecutive block না পাওয়া পর্যন্ত ESP-A `GAZE_SET` পাঠাবে না। Threshold/window provisional—synthetic stereo host test software যাচাই করে, actual mic phase, confidence ও acoustic accuracy hardware-এ tune/verify করতে হবে।
 3. সুর/echo: প্রথমে half-duplex; AEC পরে চেষ্টা (`CONFIG_USE_DEVICE_AEC` **[VERIFY]**)।
-4. G1 ব্যর্থ হলে fallback: ২ mic, বা ES7210 4-channel ADC (`BoxAudioCodec` repo-তে আছে)।
+4. G1 pass না হওয়া পর্যন্ত hardware DOA verified নয়; ব্যর্থ হলে GPIO6-এর mono AFE path বজায় থাকবে, gaze update বন্ধ থাকবে।
 
 ### ৫.৪ Mood/behavior engine ও emotion
 
@@ -342,8 +342,8 @@ XiaoZhi-র কথোপকথন (ASR → LLM → TTS) server-এ চলে। 
 | **M3** | ছোঁয়া, নাড়া, কিনারা | + `touch_talk`, sensor MCP tool | + `sensors` + `reflex` (touch, IMU, ToF, light, BMP280, ৪ IR) | TTP223, MPU6050, VL53L0X, BH1750, BMP280, ৪ bare TCRT5000L + resistor | মাথায় ছোঁয়া → শোনা শুরু; তোলা/ঝাঁকানো/উল্টানো; টেবিলের কিনারা; "তাপমাত্রা কত?" | `0.4.0` → **এরপর "slim" commit (§৪.৩)** |
 | **M4** | পুরো expression engine | + mood engine v1, sound effect | + ৩৬×৩×৫, ~১৫০ clip, lip-sync | — | বিভিন্ন মেজাজ, ২ ঘণ্টা soak | `0.5.0` |
 | **M5** | বাংলা + custom voice (**G3**) | + `provider` (CUSTOM main ↔ OFFICIAL backup) | অপরিবর্তিত | server PC-তে (পরে VPS) | ৫০ বাক্য test, custom voice শোনা, profile বদল | `0.6.0` |
-| **M6** | ক্যামেরা ও মুখ চেনা (**G8**) | + `camera`, `face`, photo, vision Q&A | + `IMG_*` preview, gaze | USB-A breakout + CAM_EN সুইচ | ৩ জন ৪০/৬০/৮০ সেমিতে; ছবি তোলা; "এটা কী?" | `0.7.0` |
-| **M7** | ৪ mic ও দিক (**G1**) | + custom codec, `doa` | অপরিবর্তিত (GAZE গ্রহণ) | বাকি ৩ mic + I2S1 | ৮ দিক থেকে হাততালি/কথা; চোখ ঘোরে | `0.8.0` |
+| **M6** | Camera ও face recognition (**G8**) — user request-এ deferred, skipped for now | এখন কোনো camera/face code নয় | এখন কোনো `IMG_*` preview নয় | — | পরে camera/G8 test; এখনো pending | deferred; no tag |
+| **M7** | 2-mic left/right DOA (**G1 pending**) | custom duplex codec, I2S1 slave capture, `doa`, mono GPIO6 AFE path | অপরিবর্তিত (`GAZE_SET` গ্রহণ) | GPIO6 left mic, GPIO15 right mic; GPIO5/4 clocks shared | synthetic delayed-stereo host test; physical capture/alignment/gaze validation পরে | `0.8.0` planned, no tag |
 | **M8** | ব্যাটারি ও পাওয়ার (**G5**) | + battery কথা | + `power` (INA, ৩০/২০/১২/৮%, shutdown) | ব্যাটারি (1S 4000–5000mAh, PCM ≥5A), IP2312-type Type-C charger, INA226, converter | ব্যাটারি নামলে সতর্কতা; ১০ বার জোর-shutdown; runtime মাপা | `0.9.0` |
 | **M9** | হাঁটা (**G6 পাসের পর**) | + move MCP tool | + `gait` | ৪ MG90S (সরাসরি GPIO 15,7,6,5), SERVO_EN, আলাদা 5–6V servo rail | ৩৫০–৪০০ g dummy নিয়ে ১ মিটার হাঁটা | `0.10.0` |
 | **M10** | OTA, dock, polish (**G7**) | + `ota_forward`, phrase bank, alarm, smart home | + `ota_rx`, dock আচরণ | Qi dock | B-র update A দিয়ে; rollback; পুরো soak | **`1.0.0`** |
@@ -399,7 +399,7 @@ XiaoZhi-র কথোপকথন (ASR → LLM → TTS) server-এ চলে। 
 | Custom "Buno" wake-word সম্ভব না | নাম ধরে ডাকা যায় না | শুরুতে `hiesp`/touch-to-talk; ESP-SR custom word প্রক্রিয়া **[VERIFY]**; নিজের KWS মডেল |
 | বাংলা ASR/TTS মান দুর্বল | অভিজ্ঞতা খারাপ | G3-এ একাধিক provider তুলনা |
 | ESP-A একসাথে wake + Wi-Fi + camera + audio টানতে পারে না | glitch | G4 test; ফ্রেম-রেট কমানো; মুখ চেনা শুধু দরকারে; শেষ ভরসা ESP32-P4 |
-| XiaoZhi AFE ৪ mic না নেওয়া | DOA আটকে | AFE-তে ১ channel, DOA আলাদা; ES7210 fallback |
+| XiaoZhi AFE stereo না নেওয়া | DOA implementation আটকে | AFE-তে GPIO6-এর একটি mono channel; GPIO15-এর আলাদা capture শুধু DOA-র জন্য |
 | দুই board desync | ভুল মুখ/আচরণ | ৭ sync নিয়ম, G2 soak |
 | ভুল board-এ ভুল firmware | pin ভুলভাবে চালানো | স্টিকার, MAC guard |
 | Official server বাধা/নীতি বদল | কথোপকথন বন্ধ | CUSTOM profile প্রস্তুত রাখা |
