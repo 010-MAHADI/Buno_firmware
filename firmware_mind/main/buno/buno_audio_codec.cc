@@ -66,7 +66,7 @@ void BunoAudioCodec::InitializeRightMic(gpio_num_t bclk, gpio_num_t ws,
     ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, nullptr, &right_rx_handle_));
 
     i2s_std_config_t std_cfg = {
-        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(sample_rate),
+        .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(static_cast<uint32_t>(sample_rate)),
         .slot_cfg = {
             .data_bit_width = I2S_DATA_BIT_WIDTH_32BIT,
             .slot_bit_width = I2S_SLOT_BIT_WIDTH_AUTO,
