@@ -1,6 +1,7 @@
 # Buno M7 Hardware Test — Two-Mic Left/Right DOA
 
 **Status:** PENDING hardware test. Synthetic stereo tests and firmware CI do not pass G1.
+**Latest M7 firmware CI:** run `50832156187` for commit `506fead` passed host tests (including the compiled DOA harness on Linux), ESP-A build, and ESP-B build.
 **Scope:** ESP-A left/right INMP441 capture and gaze requests to ESP-B. M6 camera/face work is deferred and is not part of this test.
 **Release rule:** Do not claim G1 passed or create a release tag until physical capture, alignment, direction, gaze, and continuous-operation results are recorded and reviewed.
 

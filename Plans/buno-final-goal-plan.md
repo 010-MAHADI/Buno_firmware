@@ -6,7 +6,7 @@
 
 **মেইন ফাইল:** `Buno_plan.md` · **Prototype detail:** `prototype_plan_phase_1.md` · **Coding plan:** `Buno_Coding_Plan.md` · **Pin map:** `Buno_Pin_Diagram.md` ও `Buno_Pin_Diagram_Visual.pdf`
 **Convention:** **[VERIFY]** = datasheet check বা bench test দরকার, টাকা খরচের আগে। **G-x** = decision gate — test পাস না করলে এগোনো যাবে না। *(estimate)* = অনুমান, মেপে যাচাই করতে হবে।
-**Status:** M7 two-mic DOA software is implemented in local commits; ESP-IDF build, CI, and G1 hardware verification remain pending. Text pin map v1.3/coding plan v2.3; visual PDF v1.2 requires manual update. M6 camera work is deferred and G8 remains pending.
+**Status:** M7 two-mic DOA software is implemented, pushed to `origin/main`, and CI green (run `50832156187` for commit `506fead`); G1 hardware verification remains pending. Text pin map v1.3/coding plan v2.3; visual PDF v1.2 requires manual update. M6 camera work is deferred and G8 remains pending.
 
 ---
 
