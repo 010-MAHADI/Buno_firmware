@@ -143,7 +143,7 @@ class ServerConfigTests(unittest.TestCase):
             "base_url: https://generativelanguage.googleapis.com/v1beta/openai/",
             provider,
         )
-        self.assertIn('model_name: "gemini-2.5-flash"', provider)
+        self.assertIn('model_name: "gemini-3.5-flash-lite"', provider)
         self.assertIn("api_key: fake-gemini-key-for-test", provider)
         self.assertNotIn("frequency_penalty:", provider)
 

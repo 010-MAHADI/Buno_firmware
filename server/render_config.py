@@ -28,7 +28,7 @@ PLACEHOLDER_RE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
 DEFAULTS = {
     "BUNO_LLM": "GeminiLLM",
-    "GEMINI_MODEL": "gemini-2.5-flash",
+    "GEMINI_MODEL": "gemini-3.5-flash-lite",
     "OPENAI_MODEL": "gpt-4o-mini",
     "ASR_MODEL": "whisper-1",
     "GROQ_API_KEY": "",

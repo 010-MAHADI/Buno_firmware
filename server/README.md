@@ -86,7 +86,7 @@ Edit `server/.env`:
 
 | `BUNO_LLM` | Meaning |
 |---|---|
-| `GeminiLLM` (default) | Gemini via `google-generativeai`, model `GEMINI_MODEL` (default `gemini-2.5-flash`) |
+| `GeminiLLM` (default) | Gemini via `google-generativeai`, model `GEMINI_MODEL` (default `gemini-3.5-flash-lite`) |
 | `GeminiOpenAILLM` | Gemini through Google's OpenAI-compatible REST endpoint and the existing OpenAI client; avoids importing native `grpcio`. Use this on Windows if Smart App Control blocks `cygrpc`. It still uses `GEMINI_API_KEY` and `GEMINI_MODEL`. |
 | `OpenAILLM` | GPT via OpenAI-compatible endpoint, model `OPENAI_MODEL` (default `gpt-4o-mini`) |
 
