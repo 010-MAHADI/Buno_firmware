@@ -6,6 +6,7 @@ idf_component_register(
         "clips.c"
         "display.c"
         "expression.c"
+        "face_render.c"
         "link.c"
         "link_outbox.c"
         "reflex.c"
