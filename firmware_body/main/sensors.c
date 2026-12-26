@@ -14,6 +14,7 @@
 
 #include "board_pins.h"
 #include "sensor_math.h"
+#include "tick_utils.h"
 
 static const char *TAG = "buno_sensors";
 
@@ -121,7 +122,7 @@ static bool mpu6050_init(void) {
         s_mpu_dev = NULL;
         return false;
     }
-    vTaskDelay(pdMS_TO_TICKS(10));
+    vTaskDelay((TickType_t)buno_ms_to_ticks(10u, configTICK_RATE_HZ));
     return true;
 }
 
@@ -135,14 +136,14 @@ static bool bh1750_init(void) {
         s_bh_dev = NULL;
         return false;
     }
-    vTaskDelay(pdMS_TO_TICKS(10));
+    vTaskDelay((TickType_t)buno_ms_to_ticks(10u, configTICK_RATE_HZ));
     if (write_cmd(s_bh_dev, BH1750_CMD_CONT_H_RES) != ESP_OK) {
         ESP_LOGW(TAG, "BH1750 continuous mode failed");
         i2c_master_bus_rm_device(s_bh_dev);
         s_bh_dev = NULL;
         return false;
     }
-    vTaskDelay(pdMS_TO_TICKS(180));
+    vTaskDelay((TickType_t)buno_ms_to_ticks(180u, configTICK_RATE_HZ));
     return true;
 }
 
@@ -244,7 +245,7 @@ static void imu_task(void *arg) {
                 buno_mpu6050_raw_to_mg(az),
                 uptime_ms());
         }
-        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(10));
+        vTaskDelayUntil(&last_wake, (TickType_t)buno_ms_to_ticks(10u, configTICK_RATE_HZ));
     }
 }
 
@@ -256,7 +257,7 @@ static void tof_task(void *arg) {
         bool valid = (err == ESP_OK && data.valid && data.distance_mm > 0);
         update_tof(valid, valid ? data.distance_mm : 0, uptime_ms());
         /* Single-shot takes ~33 ms; 17 ms extra gives a nominal 20 Hz loop. */
-        vTaskDelay(pdMS_TO_TICKS(17));
+        vTaskDelay((TickType_t)buno_ms_to_ticks(17u, configTICK_RATE_HZ));
     }
 }
 
@@ -285,7 +286,7 @@ static void aux_task(void *arg) {
         }
 
         first = false;
-        vTaskDelay(pdMS_TO_TICKS(50));
+        vTaskDelay((TickType_t)buno_ms_to_ticks(50u, configTICK_RATE_HZ));
     }
 }
 
@@ -405,7 +406,7 @@ bool buno_sensors_read_env(buno_env_sample_t *out) {
 
     if (s_bmp_dev != NULL && s_bmp_calib_ok) {
         if (write_reg(s_bmp_dev, BMP280_REG_CTRL_MEAS, BMP280_CTRL_FORCED_TEMP_X1_PRESS_X1) == ESP_OK) {
-            vTaskDelay(pdMS_TO_TICKS(15));
+            vTaskDelay((TickType_t)buno_ms_to_ticks(15u, configTICK_RATE_HZ));
             uint8_t raw[6] = {0};
             if (read_regs(s_bmp_dev, BMP280_REG_DATA, raw, sizeof(raw)) == ESP_OK) {
                 int32_t adc_t = 0;

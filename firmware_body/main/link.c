@@ -15,6 +15,7 @@
 #include "link_outbox.h"
 #include "protocol_gen.h"
 #include "sensors.h"
+#include "tick_utils.h"
 
 static const char *TAG = "buno_link_body";
 
@@ -183,7 +184,7 @@ void buno_link_pulse_a_reset(void) {
     ESP_LOGW(TAG, "Pulsing A_RESET (GPIO%d) open-drain LOW for 100ms", A_RESET);
     gpio_set_direction(A_RESET, GPIO_MODE_OUTPUT);
     gpio_set_level(A_RESET, 0);
-    vTaskDelay(pdMS_TO_TICKS(100));
+    vTaskDelay((TickType_t)buno_ms_to_ticks(100u, configTICK_RATE_HZ));
     gpio_set_direction(A_RESET, GPIO_MODE_INPUT);
 }
 
@@ -453,7 +454,8 @@ static void link_rx_task(void *arg) {
     size_t frame_pos = 0;
 
     while (true) {
-        int n = uart_read_bytes(LINK_UART, rx_chunk, sizeof(rx_chunk), pdMS_TO_TICKS(20));
+        int n = uart_read_bytes(LINK_UART, rx_chunk, sizeof(rx_chunk),
+                                (TickType_t)buno_ms_to_ticks(20u, configTICK_RATE_HZ));
         for (int i = 0; i < n; ++i) {
             uint8_t b = rx_chunk[i];
             if (b == BUNO_FRAME_DELIMITER) {
@@ -490,7 +492,7 @@ static void link_tx_task(void *arg) {
     TickType_t last_wake = xTaskGetTickCount();
 
     while (true) {
-        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(20));
+        vTaskDelayUntil(&last_wake, (TickType_t)buno_ms_to_ticks(20u, configTICK_RATE_HZ));
         uint32_t now = uptime_ms();
 
         if (s_outbox_mutex != NULL) {

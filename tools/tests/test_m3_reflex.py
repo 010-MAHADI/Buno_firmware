@@ -203,7 +203,7 @@ static void sim_init(sim_t *s) {
 }
 
 static void sim_step(sim_t *s) {
-    s->now += 5u;
+    s->now += 10u;
     s->in.now_ms = s->now;
     buno_reflex_logic_step(&s->fsm, &s->in, &s->out);
 }
@@ -263,7 +263,7 @@ static void test_touch_long_and_sustained_love(void) {
     int touch_events = 0;
     buno_reflex_outputs_t ev;
     memset(&ev, 0, sizeof(ev));
-    for (int i = 0; i < 120; ++i) { /* 600 ms */
+    for (int i = 0; i < 120; ++i) { /* 1200 ms */
         sim_step(&s);
         if (s.out.emit_touch) { ev = s.out; touch_events++; }
     }
@@ -542,6 +542,19 @@ int main(void) {
 }
 """
 
+TICK_UTILS_HARNESS = r"""
+#include "tick_utils.h"
+
+int main(void) {
+    if (buno_ms_to_ticks(5u, 100u) != 1u) return 1;
+    if (buno_ms_to_ticks(10u, 100u) != 1u) return 2;
+    if (buno_ms_to_ticks(20u, 100u) != 2u) return 3;
+    if (buno_ms_to_ticks(33u, 100u) != 3u) return 4;
+    if (buno_ms_to_ticks(5u, 1000u) != 5u) return 5;
+    return 0;
+}
+"""
+
 
 class M3ReflexTests(unittest.TestCase):
     def test_outbox_real_source(self) -> None:
@@ -566,6 +579,18 @@ class M3ReflexTests(unittest.TestCase):
             [BODY_MAIN],
             "reflex_harness.c",
             REFLEX_HARNESS,
+        )
+
+    def test_tick_conversion_never_returns_zero(self) -> None:
+        cc = shutil.which("gcc")
+        if not cc:
+            self.skipTest("gcc not available")
+        _build_and_run(
+            cc,
+            [],
+            [BODY_MAIN],
+            "tick_utils_harness.c",
+            TICK_UTILS_HARNESS,
         )
 
 

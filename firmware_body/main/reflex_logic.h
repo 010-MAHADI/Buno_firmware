@@ -10,9 +10,9 @@
 extern "C" {
 #endif
 
-/* Pure 5 ms reflex FSM (no IDF dependencies; host-testable). */
+/* Pure 10 ms reflex FSM (no IDF dependencies; host-testable). */
 
-#define BUNO_REFLEX_TICK_MS 5u
+#define BUNO_REFLEX_TICK_MS 10u
 #define BUNO_REFLEX_TOUCH_DEBOUNCE_MS 10u
 #define BUNO_REFLEX_TOUCH_LONG_MS 500u
 #define BUNO_REFLEX_STROKE_TAPS 3u

@@ -2,6 +2,17 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Fix ESP-B 0.6.0 FreeRTOS Reboot Loop (2026-12-26)
+
+### Fixed
+- `reflex_task` passed a zero-tick period to `vTaskDelayUntil`: ESP-IDF v6.1 defaults to a 100 Hz FreeRTOS tick, so its 5 ms period rounded down to zero. Set the reflex cadence to 10 ms to match the configured default.
+- Added a shared milliseconds-to-ticks helper that guarantees at least one tick, and replaced all `pdMS_TO_TICKS` uses in `firmware_body`, including periodic delays and UART read timeouts.
+- Added a host C regression test for sub-tick periods at 100 Hz and normal conversions at 1000 Hz; aligned the reflex host simulator with its 10 ms runtime cadence.
+- No pins or voice references changed. Hardware reboot/soak verification remains pending.
+
+### Verification
+- Local `tools/tests`: 74 ran successfully (61 passed; 13 C/C++ harnesses compiled but could not execute because Windows App Control blocks generated binaries). Protocol/clip checks and `laptop_mind.py` / `fake_body.py` self-tests passed. GitHub Actions CI is pending.
+
 ## [Unreleased] — M7 Two-Mic DOA and M6 Camera Deferral (2026-12-21)
 
 ### Changed
@@ -68,9 +79,9 @@ All notable changes to the Buno project are documented in this file.
 ## [Unreleased] — Milestone M3 Subtask 2: ESP-B Reflex + Reliable Events (2026-12-20, CI Green)
 
 ### Added
-- `firmware_body/main/reflex_logic.h/.c` (pure 5 ms reflex FSM) + `reflex.h/.c` task:
+- `firmware_body/main/reflex_logic.h/.c` (pure reflex FSM) + `reflex.h/.c` task:
   - Touch: 10 ms debounce; TAP (<500 ms) → Happy 2 + `HAPPY_CHIRP`; LONG (held 500 ms) → Love 2 + `PURR_LOVE` (sustained while held); STROKE (3 short taps within 1.2 s) → Love 2 + `PURR_LOVE`.
-  - Motion/safety: upright gravity auto-calibration from 10 on-surface samples; lifted → Thinking 2 + servo off; set-down → Joy 1; free-fall (2 samples <0.3 g) → Shocked 3 + `STARTLED` + servo off; upside-down (calibrated-axis dot) → Confused 3 + `PUT_ME_DOWN`; shake 1–2 → Angry 1, 3+ → Angry 3; partial drop reflection loss for 2 samples (≤~10 ms) → Surprised 3 + `EVT_EDGE` + servo off; obstacle ≤150 mm (clear >180 mm for 4 samples) → Thinking 2 + `EVT_OBSTACLE` + servo off.
+  - Motion/safety: upright gravity auto-calibration from 10 on-surface samples; lifted → Thinking 2 + servo off; set-down → Joy 1; free-fall (2 samples <0.3 g) → Shocked 3 + `STARTLED` + servo off; upside-down (calibrated-axis dot) → Confused 3 + `PUT_ME_DOWN`; shake 1–2 → Angry 1, 3+ → Angry 3; partial drop reflection loss for 2 samples (≤20 ms at the 10 ms task cadence) → Surprised 3 + `EVT_EDGE` + servo off; obstacle ≤150 mm (clear >180 mm for 4 samples) → Thinking 2 + `EVT_OBSTACLE` + servo off.
   - Local display override beats A expressions; safe link-lost face Confused 2; auto-brightness (`lux <20→25%`, `<100→40%`, `<300→60%`, `<800→80%`, else `100%`) when `brightness_mode=auto`.
 - `firmware_body/main/link_outbox.h/.c` (pure outbox): capacity 8, 16-byte payload, 3 retries every 150 ms (`ACK_REQ` initial, then `ACK_REQ|IS_RETRY` with same seq), ACK/NACK removal, drop stats, cleared on safe state. Link APIs for reliable `EVT_TOUCH/EVT_MOTION/EVT_EDGE/EVT_OBSTACLE`, fire-and-forget `SOUND_REQ`, `ACK/NACK`, `ENV_REQ` (forced BMP280 read → `ENV_DATA`), periodic `LIGHT` (1 s), `ENV_DATA` (2 s, humidity `0xFFFF`), 200 ms heartbeat and 50 Hz TX retry loop.
 - `shared/protocol/protocol.yaml`: append-only `sound_id` enum (`HAPPY_CHIRP=1`, `PURR_LOVE=2`, `PUT_ME_DOWN=3`, `STARTLED=4`, `ANNOYED=5`, `RELIEVED=6`, `CURIOUS=7`) with regenerated `firmware_body/main/protocol_gen.h`, `firmware_mind/main/buno/protocol_gen.h`, `tools/buno_protocol.py`.

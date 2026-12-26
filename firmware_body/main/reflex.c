@@ -12,6 +12,7 @@
 #include "link.h"
 #include "reflex_logic.h"
 #include "sensors.h"
+#include "tick_utils.h"
 
 static const char *TAG = "buno_reflex";
 
@@ -89,7 +90,9 @@ static void reflex_task(void *arg) {
         buno_reflex_logic_step(&s_fsm, &in, &out);
         handle_outputs(&out);
 
-        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(BUNO_REFLEX_TICK_MS));
+        vTaskDelayUntil(&last_wake,
+                        (TickType_t)buno_ms_to_ticks(BUNO_REFLEX_TICK_MS,
+                                                      configTICK_RATE_HZ));
     }
 }
 

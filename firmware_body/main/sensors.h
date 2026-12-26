@@ -67,7 +67,7 @@ void buno_sensors_get_snapshot(buno_sensors_snapshot_t *out);
 /* Force one BMP280 temperature+pressure conversion and update the cache. */
 bool buno_sensors_read_env(buno_env_sample_t *out);
 
-/* Direct GPIO reads (safe for the 5 ms reflex loop). */
+/* Direct GPIO reads (safe for the 10 ms reflex loop). */
 bool buno_sensors_touch_pressed(void);
 uint8_t buno_sensors_drop_reflect_mask(void);
 

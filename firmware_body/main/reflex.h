@@ -7,7 +7,7 @@
 extern "C" {
 #endif
 
-/* ESP-B 5 ms reflex task (touch/motion/edge/obstacle -> link events + display override). */
+/* ESP-B 10 ms reflex task (touch/motion/edge/obstacle -> link events + display override). */
 void buno_reflex_init(void);
 
 /* Copy the active local expression override (if not expired at now_ms). */

@@ -18,6 +18,7 @@
 #include "reflex.h"
 #include "reflex_logic.h"
 #include "sensors.h"
+#include "tick_utils.h"
 
 static const char *TAG = "buno_body";
 
@@ -58,7 +59,7 @@ static buno_disp_link_state_t current_disp_link_state(void) {
 static void display_task(void *arg) {
     (void)arg;
     buno_display_show_color_bars();
-    vTaskDelay(pdMS_TO_TICKS(1200));
+    vTaskDelay((TickType_t)buno_ms_to_ticks(1200u, configTICK_RATE_HZ));
 
     TickType_t last_wake = xTaskGetTickCount();
     buno_idle_t idle;
@@ -130,7 +131,7 @@ static void display_task(void *arg) {
             idle_dy,
             current_disp_link_state()
         );
-        vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(33));
+        vTaskDelayUntil(&last_wake, (TickType_t)buno_ms_to_ticks(33u, configTICK_RATE_HZ));
     }
 }
 
@@ -151,7 +152,7 @@ void app_main(void) {
     if (!buno_board_guard_check("buno-body", mac_str, sizeof(mac_str))) {
         ESP_LOGE(TAG, "Halting safely without driving peripheral pins.");
         while (true) {
-            vTaskDelay(pdMS_TO_TICKS(5000));
+            vTaskDelay((TickType_t)buno_ms_to_ticks(5000u, configTICK_RATE_HZ));
         }
     }
 
@@ -196,6 +197,6 @@ void app_main(void) {
                  buno_sensors_touch_pressed() ? 1 : 0,
                  (unsigned)buno_sensors_drop_reflect_mask());
         tick++;
-        vTaskDelay(pdMS_TO_TICKS(5000));
+        vTaskDelay((TickType_t)buno_ms_to_ticks(5000u, configTICK_RATE_HZ));
     }
 }
