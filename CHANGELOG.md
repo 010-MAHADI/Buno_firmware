@@ -2,6 +2,16 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Fix ESP-A M7 Opus Sound Task Stack Crash (2026-12-26)
+
+### Fixed
+- Decoded the ESP-A crash immediately after `ESP-B link UP` on the Dec 21 build (`d51fd6511`): `LoadProhibited` (`EXCVADDR=0x7fff`) in `buno::SoundPlayer::Run()` at `sound_player.cc:164` after the first `esp_opus_enc_process()` call. The `buno_sound` task had only a 6,144-byte stack and the faulting allocation observed corrupted internal heap metadata (`heap->lock == 0x7fff`).
+- Raised the sound-worker stack to 28,672 bytes (`4096 * 7`, matching upstream Opus encode task sizing), allocated in PSRAM with internal-DRAM fallback via `xTaskCreateStatic()` plus an internal `StaticTask_t`; failed allocation/creation now cleans up queue, stack, and TCB. No pin, voice-reference, server, or upstream XiaoZhi changes.
+- Removed the temporary `ci/elf-decode` debugging branch locally and remotely; no temporary CI symbol/disassembly steps remain on `main`.
+
+### Verification
+- Local: `python tools/gen_protocol.py --check` OK; `python -m unittest discover -s tools/tests` 74 tests OK (13 Windows App Control skips). GitHub Actions CI run `51975343041` for `3bd6c89` passed `Host Tests, Protocol Sync & Secret Scan`, `Build ESP-A (buno-mind)`, and `Build ESP-B (buno-body)`; `buno-mind-firmware` artifact ID `17922828796`. Physical retest remains pending; no hardware, G1, or G2 pass is claimed.
+
 ## [Unreleased] — Fix ESP-B 0.6.0 FreeRTOS Reboot Loop (2026-12-26)
 
 ### Fixed
@@ -11,7 +21,7 @@ All notable changes to the Buno project are documented in this file.
 - No pins or voice references changed. Hardware reboot/soak verification remains pending.
 
 ### Verification
-- Local `tools/tests`: 74 ran successfully (61 passed; 13 C/C++ harnesses compiled but could not execute because Windows App Control blocks generated binaries). Protocol/clip checks and `laptop_mind.py` / `fake_body.py` self-tests passed. GitHub Actions CI is pending.
+- Local `tools/tests`: 74 ran successfully (61 passed; 13 C/C++ harnesses compiled but could not execute because Windows App Control blocks generated binaries). Protocol/clip checks and `laptop_mind.py` / `fake_body.py` self-tests passed. GitHub Actions CI run `51968421115` for `851542b` passed all jobs.
 
 ## [Unreleased] — M7 Two-Mic DOA and M6 Camera Deferral (2026-12-21)
 
