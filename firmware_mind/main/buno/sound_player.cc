@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <esp_audio_enc.h>
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <esp_opus_enc.h>
 #include <freertos/FreeRTOS.h>
@@ -25,6 +26,8 @@ constexpr uint32_t kSampleRate = 16000;
 constexpr int kFrameDurationMs = 20;
 constexpr size_t kPcmFrameSamples = kSampleRate * kFrameDurationMs / 1000;
 constexpr UBaseType_t kQueueDepth = 4;
+/* The Opus encoder needs a deep stack; match upstream's 4096 * 7 encode task stack. */
+constexpr size_t kSoundTaskStackBytes = 4096 * 7;
 
 struct SoundRequest {
     uint16_t sound_id;
@@ -51,20 +54,41 @@ bool SoundPlayer::Start() {
         return false;
     }
 
-    queue_ = queue;
-    TaskHandle_t task = nullptr;
-    if (xTaskCreate(
-            [](void* arg) {
-                static_cast<SoundPlayer*>(arg)->Run();
-                vTaskDelete(nullptr);
-            },
-            "buno_sound", 6144, this, 3, &task) != pdPASS) {
+    StackType_t* stack = static_cast<StackType_t*>(
+        heap_caps_malloc(kSoundTaskStackBytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (stack == nullptr) {
+        stack = static_cast<StackType_t*>(
+            heap_caps_malloc(kSoundTaskStackBytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    }
+    StaticTask_t* task_buffer = static_cast<StaticTask_t*>(
+        heap_caps_malloc(sizeof(StaticTask_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (stack == nullptr || task_buffer == nullptr) {
+        heap_caps_free(stack);
+        heap_caps_free(task_buffer);
         vQueueDelete(queue);
-        queue_ = nullptr;
+        ESP_LOGE(kTag, "Failed to allocate sound playback task memory (internal free=%u largest=%u)",
+                 static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)),
+                 static_cast<unsigned>(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL)));
+        return false;
+    }
+
+    TaskHandle_t task = xTaskCreateStatic(
+        [](void* arg) {
+            static_cast<SoundPlayer*>(arg)->Run();
+            vTaskDelete(nullptr);
+        },
+        "buno_sound", kSoundTaskStackBytes, this, 3, stack, task_buffer);
+    if (task == nullptr) {
+        heap_caps_free(stack);
+        heap_caps_free(task_buffer);
+        vQueueDelete(queue);
         ESP_LOGE(kTag, "Failed to create sound playback task");
         return false;
     }
 
+    queue_ = queue;
+    task_stack_ = stack;
+    task_buffer_ = task_buffer;
     started_ = true;
     ESP_LOGI(kTag, "Sound effect worker started");
     return true;

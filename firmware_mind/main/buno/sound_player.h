@@ -22,6 +22,8 @@ private:
     void Run();
 
     QueueHandle_t queue_ = nullptr;
+    StackType_t* task_stack_ = nullptr;
+    StaticTask_t* task_buffer_ = nullptr;
     bool started_ = false;
 };
 
