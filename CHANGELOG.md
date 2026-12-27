@@ -2,6 +2,22 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Cherry-Pick Upstream XiaoZhi Fixes (2026-12-27)
+
+### Fixed
+- Cherry-picked selected `78/xiaozhi-esp32` fixes after pinned commit `8b51b12` onto branch `ci/upstream-fixes-20261227` with paths adapted to `firmware_mind/`, one commit per fix, then fast-forward merged to `main` only after green CI (no wholesale sync, no Mahadi commit rewrite, no pin/voice-reference changes):
+  - `77996cd1` — settings: log and return on NVS write failures (long server key / full partition) instead of aborting and boot-looping (`b3d8faa4`, #2538).
+  - `22b110df` — websocket: validate protocol v2/v3 binary audio payload length against received frame size (`18a04377`, #2537), and reset the websocket before deleting the event group (`378a2a94`, #2545).
+  - `e1821b15` — OTA: abort the active OTA handle when HTTP read fails after header check (`ec053274`, #2546); only the 3-line abort hunk taken, unrelated timezone changes excluded.
+  - `f018ec83` — MCP: read boolean tool arguments with `cJSON_IsTrue` (`41e3a282`, #2544).
+  - `e46cf2c7` — audio: TTS startup-order/buffering series (PR #2528: `98278d35`, `5783d5ea`, `68abb989`, `cd126957`, `b4d946db`, `03e3dd3e`) preserving early TTS frames, gating capture before decode, cancelling deferred listening on protocol teardown, and bounding pre-start/post-start buffering.
+  - `afc80f96` — audio: reopen Opus decoder after failed open and guard `SetDecodeSampleRate` with `decoder_mutex_` (`cff91506`, #2535).
+- Skipped #2479 wake-word hint fixes: already present in pinned `8b51b12` (`c2b74ab9` is an ancestor; hint code and tests match the pin). Board-support, deep-sleep, web-search, and docs changes were not cherry-picked. Imported upstream host tests for settings, websocket audio/lifecycle, OTA abort, TTS startup, and Opus decoder reopen; `test_mcp_server.py` extended for boolean args. Details in `docs/PATCHES.md` and `docs/UPSTREAM_PIN.md`.
+
+### Verification
+- Local: `python tools/gen_protocol.py --check` OK; `python tools/gen_buno_clips.py --check` OK; `python -m unittest discover -s tools/tests -v` 76 tests OK (14 Windows App Control skips). Upstream imported tests require CI Linux (`-std=c++20`/`-std=c++23` and non-blocked executable runs; local MinGW lacks those standards).
+- CI: branch `ci/upstream-fixes-20261227` passed Host Tests (including firmware_mind scripts/tests), Build ESP-A (`buno-mind`), and Build ESP-B (`buno-body`) before fast-forward merge to `main`; run links reported in the merge handoff.
+
 ## [Unreleased] — ESP-B EMO-Style Procedural Face Renderer (2026-12-27)
 
 ### Added & Changed
