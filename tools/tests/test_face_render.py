@@ -152,9 +152,9 @@ static void test_static_layout(void) {
     CHECK_MSG(dabs(px(face.left_cx_q4) - 68.0) < 0.6, "left_cx=%.2f", px(face.left_cx_q4));
     CHECK_MSG(dabs(px(face.right_cx_q4) - 172.0) < 0.6, "right_cx=%.2f", px(face.right_cx_q4));
     CHECK_MSG(dabs(px(face.eye_cy_q4) - 108.0) < 0.6, "eye_cy=%.2f", px(face.eye_cy_q4));
-    CHECK_MSG(dabs(px(face.left_w_q4) - 76.0) < 0.6, "left_w=%.2f", px(face.left_w_q4));
-    CHECK_MSG(dabs(px(face.left_h_q4) - 93.0) < 0.6, "left_h=%.2f", px(face.left_h_q4));
-    CHECK_MSG(dabs(px(face.left_radius_q4) - 31.0) < 0.6, "left_r=%.2f", px(face.left_radius_q4));
+    CHECK_MSG(dabs(px(face.left_w_q4) - 84.0) < 0.6, "left_w=%.2f", px(face.left_w_q4));
+    CHECK_MSG(dabs(px(face.left_h_q4) - 84.0) < 0.6, "left_h=%.2f", px(face.left_h_q4));
+    CHECK_MSG(dabs(px(face.left_radius_q4) - 28.0) < 0.6, "left_r=%.2f", px(face.left_radius_q4));
     CHECK(face.left_w_q4 == face.right_w_q4);
     CHECK(face.left_h_q4 == face.right_h_q4);
     CHECK(face.color_r == 0 && face.color_g == 229 && face.color_b == 255);
@@ -196,8 +196,8 @@ static void test_static_layout(void) {
               px(face.left_cx_q4), exp_l);
     CHECK_MSG(dabs(px(face.right_cx_q4) - exp_r) < 0.6, "landscape right=%.2f exp=%.2f",
               px(face.right_cx_q4), exp_r);
-    CHECK_MSG(dabs(px(face.left_h_q4) - 93.0) < 0.6, "landscape h=%.2f", px(face.left_h_q4));
-    CHECK_MSG(dabs(px(face.left_w_q4) - 76.0) < 0.6, "landscape w=%.2f", px(face.left_w_q4));
+    CHECK_MSG(dabs(px(face.left_h_q4) - 84.0) < 0.6, "landscape h=%.2f", px(face.left_h_q4));
+    CHECK_MSG(dabs(px(face.left_w_q4) - 84.0) < 0.6, "landscape w=%.2f", px(face.left_w_q4));
     CHECK(fb[108 * LW + 84] == cyan);
     CHECK(fb[108 * LW + 212] == cyan);
     CHECK(fb[108 * LW + 148] == 0u);
@@ -386,7 +386,7 @@ static void test_transition(void) {
     CHECK(!face.has_prev);
     CHECK_MSG(max_h > neutral_h + 2.0, "anticipation max=%.2f neutral=%.2f", max_h, neutral_h);
     double final_h = (final_h1 + final_h2) / 2.0;
-    double expected_h = 93.0 * 136.0 / 256.0;
+    double expected_h = 84.0 * 136.0 / 256.0;
     CHECK_MSG(min_h < final_h - 2.0, "overshoot min=%.2f final=%.2f", min_h, final_h);
     CHECK_MSG(dabs(final_h - expected_h) < 1.5, "final=%.2f expected=%.2f", final_h, expected_h);
 }

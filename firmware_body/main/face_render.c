@@ -1421,10 +1421,12 @@ void buno_face_render(buno_face_t *face,
     int32_t speak_h_q8 = 256 + face_scale_q8(face->speak_q8, 18);
     int32_t speak_w_q8 = 256 - face_scale_q8(face->speak_q8, 4);
 
-    /* Parametric canvas geometry (240x240 bench, 296x240 landscape ready). */
-    int32_t base_w_q4 = (int32_t)(((int64_t)76 * size_ref * FACE_FIX) / 240);
-    int32_t base_h_q4 = (int32_t)(((int64_t)93 * size_ref * FACE_FIX) / 240);
-    int32_t base_r_q4 = (int32_t)(((int64_t)31 * size_ref * FACE_FIX) / 240);
+    /* Parametric canvas geometry (240x240 bench, 296x240 landscape ready).
+     * The neutral eyes match the square, softly rounded cyan panels in the
+     * Buno reference: no pupils, no mouth, and a clean black surround. */
+    int32_t base_w_q4 = (int32_t)(((int64_t)84 * size_ref * FACE_FIX) / 240);
+    int32_t base_h_q4 = (int32_t)(((int64_t)84 * size_ref * FACE_FIX) / 240);
+    int32_t base_r_q4 = (int32_t)(((int64_t)28 * size_ref * FACE_FIX) / 240);
     int32_t eye_dx_q4 = (int32_t)(((int64_t)face->width * 52 * FACE_FIX) / 240);
     int32_t cy_base_q4 = (int32_t)(((int64_t)face->height * 108 * FACE_FIX) / 240);
     int32_t glow_q4 = (int32_t)(((int64_t)10 * size_ref * FACE_FIX) / 240);
