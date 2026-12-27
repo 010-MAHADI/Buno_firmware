@@ -149,23 +149,46 @@ static void test_static_layout(void) {
                      0, 0, false, 0, 0, fb);
     CHECK(face.left_shape == BUNO_FACE_SHAPE_ROUND_RECT);
     CHECK(face.right_shape == BUNO_FACE_SHAPE_ROUND_RECT);
-    CHECK_MSG(dabs(px(face.left_cx_q4) - 68.0) < 0.6, "left_cx=%.2f", px(face.left_cx_q4));
-    CHECK_MSG(dabs(px(face.right_cx_q4) - 172.0) < 0.6, "right_cx=%.2f", px(face.right_cx_q4));
+    /* Reference-matched layout: ~81.6x69.9 squircle eyes (aspect 400/342),
+     * centre spacing 1.475 x eye width, slightly above vertical middle. */
+    CHECK_MSG(dabs(px(face.left_cx_q4) - 59.875) < 0.6, "left_cx=%.2f", px(face.left_cx_q4));
+    CHECK_MSG(dabs(px(face.right_cx_q4) - 180.125) < 0.6, "right_cx=%.2f", px(face.right_cx_q4));
     CHECK_MSG(dabs(px(face.eye_cy_q4) - 108.0) < 0.6, "eye_cy=%.2f", px(face.eye_cy_q4));
-    CHECK_MSG(dabs(px(face.left_w_q4) - 84.0) < 0.6, "left_w=%.2f", px(face.left_w_q4));
-    CHECK_MSG(dabs(px(face.left_h_q4) - 84.0) < 0.6, "left_h=%.2f", px(face.left_h_q4));
-    CHECK_MSG(dabs(px(face.left_radius_q4) - 28.0) < 0.6, "left_r=%.2f", px(face.left_radius_q4));
+    CHECK_MSG(dabs(px(face.left_w_q4) - 81.5625) < 0.6, "left_w=%.2f", px(face.left_w_q4));
+    CHECK_MSG(dabs(px(face.left_h_q4) - 69.875) < 0.6, "left_h=%.2f", px(face.left_h_q4));
+    CHECK_MSG(dabs(px(face.left_radius_q4) - 27.1875) < 0.6, "left_r=%.2f", px(face.left_radius_q4));
     CHECK(face.left_w_q4 == face.right_w_q4);
     CHECK(face.left_h_q4 == face.right_h_q4);
-    CHECK(face.color_r == 0 && face.color_g == 229 && face.color_b == 255);
+    double aspect = (double)face.left_w_q4 / (double)face.left_h_q4;
+    CHECK_MSG(aspect > 1.15 && aspect < 1.18, "eye aspect=%.3f", aspect);
+    CHECK(face.color_r == 0 && face.color_g == 240 && face.color_b == 255);
 
     /* Solid cyan eye cores, pure black everywhere else. */
-    const uint16_t cyan = (uint16_t)(((229u & 0xFCu) << 3) | (255u >> 3));
-    CHECK_MSG(fb[108 * W + 68] == cyan, "left core=0x%04X", fb[108 * W + 68]);
-    CHECK_MSG(fb[108 * W + 172] == cyan, "right core=0x%04X", fb[108 * W + 172]);
+    const uint16_t cyan = (uint16_t)(((240u & 0xFCu) << 3) | (255u >> 3));
+    CHECK_MSG(fb[108 * W + 60] == cyan, "left core=0x%04X", fb[108 * W + 60]);
+    CHECK_MSG(fb[108 * W + 180] == cyan, "right core=0x%04X", fb[108 * W + 180]);
     CHECK(fb[108 * W + 120] == 0u); /* gap between eyes stays black */
     CHECK(fb[20 * W + 120] == 0u);
     check_pure_black_frame(fb, W, H, 215);
+
+    /* Squircle contour: near-diagonal corner pixels stay filled (a plain
+     * rounded rectangle with r~27 would cut them), while the far corner and
+     * area outside the rim stay black (no broad halo like the old glow). */
+    CHECK_MSG(fb[77 * W + 29] != 0u, "squircle corner should be filled");
+    CHECK_MSG(fb[76 * W + 23] == 0u, "outside squircle corner should be black");
+    CHECK_MSG(fb[108 * W + 17] == 0u, "no broad outer halo");
+    CHECK(fb[108 * W + 19] != 0u);
+
+    /* Reference inner rim gradient: edge is darker teal than the bright core,
+     * still cyan-family, then ramps to full brightness inside. */
+    uint16_t rim_px = fb[108 * W + 20];
+    CHECK_MSG(g6(rim_px) < g6(cyan) - 8,
+              "rim should be dimmer than core: rim g6=%d core g6=%d",
+              g6(rim_px), g6(cyan));
+    CHECK_MSG(g6(rim_px) > g6(cyan) / 2, "rim too dark: g6=%d", g6(rim_px));
+    CHECK(is_cyan_family(rim_px));
+    CHECK_MSG(g6(fb[108 * W + 27]) >= g6(cyan) - 2,
+              "interior should be full brightness: g6=%d", g6(fb[108 * W + 27]));
 
     int total = 0;
     int bad_color = 0;
@@ -190,17 +213,17 @@ static void test_static_layout(void) {
     buno_face_init(&face, (uint16_t)LW, H, 0, 0x42554E4Fu);
     buno_face_render(&face, BUNO_EXPR_BASE_NEUTRAL, 2, BUNO_EXPR_MODIFIER_NONE,
                      0, 0, false, 0, 0, fb);
-    double exp_l = 148.0 - 52.0 * (double)LW / 240.0;
-    double exp_r = 148.0 + 52.0 * (double)LW / 240.0;
-    CHECK_MSG(dabs(px(face.left_cx_q4) - exp_l) < 0.6, "landscape left=%.2f exp=%.2f",
-              px(face.left_cx_q4), exp_l);
-    CHECK_MSG(dabs(px(face.right_cx_q4) - exp_r) < 0.6, "landscape right=%.2f exp=%.2f",
-              px(face.right_cx_q4), exp_r);
-    CHECK_MSG(dabs(px(face.left_h_q4) - 84.0) < 0.6, "landscape h=%.2f", px(face.left_h_q4));
-    CHECK_MSG(dabs(px(face.left_w_q4) - 84.0) < 0.6, "landscape w=%.2f", px(face.left_w_q4));
-    CHECK(fb[108 * LW + 84] == cyan);
-    CHECK(fb[108 * LW + 212] == cyan);
+    CHECK_MSG(dabs(px(face.left_cx_q4) - 79.8125) < 0.6, "landscape left=%.2f",
+              px(face.left_cx_q4));
+    CHECK_MSG(dabs(px(face.right_cx_q4) - 216.1875) < 0.6, "landscape right=%.2f",
+              px(face.right_cx_q4));
+    CHECK_MSG(dabs(px(face.left_h_q4) - 79.25) < 0.6, "landscape h=%.2f", px(face.left_h_q4));
+    CHECK_MSG(dabs(px(face.left_w_q4) - 92.5) < 0.6, "landscape w=%.2f", px(face.left_w_q4));
+    CHECK(fb[108 * LW + 80] == cyan);
+    CHECK(fb[108 * LW + 216] == cyan);
     CHECK(fb[108 * LW + 148] == 0u);
+    double land_aspect = (double)face.left_w_q4 / (double)face.left_h_q4;
+    CHECK_MSG(land_aspect > 1.15 && land_aspect < 1.18, "landscape aspect=%.3f", land_aspect);
     check_pure_black_frame(fb, LW, H, 215);
 }
 
@@ -386,7 +409,7 @@ static void test_transition(void) {
     CHECK(!face.has_prev);
     CHECK_MSG(max_h > neutral_h + 2.0, "anticipation max=%.2f neutral=%.2f", max_h, neutral_h);
     double final_h = (final_h1 + final_h2) / 2.0;
-    double expected_h = 84.0 * 136.0 / 256.0;
+    double expected_h = 69.875 * 136.0 / 256.0;
     CHECK_MSG(min_h < final_h - 2.0, "overshoot min=%.2f final=%.2f", min_h, final_h);
     CHECK_MSG(dabs(final_h - expected_h) < 1.5, "final=%.2f expected=%.2f", final_h, expected_h);
 }

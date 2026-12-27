@@ -203,7 +203,7 @@ static void face_style_default(buno_face_style_t *s) {
     s->blink_max_ms = 5000;
     s->blink_slow_q8 = 256;
     s->r = 0;
-    s->g = 229;
+    s->g = 240;
     s->b = 255;
 }
 
@@ -345,7 +345,7 @@ void buno_face_build_style(uint8_t expr_base, uint8_t intensity, uint8_t modifie
             s.gaze_bias_y = -1;
             s.idle_amp_q8 = 160;
             face_style_blink_rates(&s, 3000, 5500, 330);
-            face_set_rgb(&s, 0, 229, 255);
+            face_set_rgb(&s, 0, 240, 255);
             break;
         case BUNO_EXPR_BASE_SAD:
             s.w_q8 = 246; s.h_q8 = 236; s.r_q8 = 295;
@@ -485,7 +485,7 @@ void buno_face_build_style(uint8_t expr_base, uint8_t intensity, uint8_t modifie
             break;
         case BUNO_EXPR_BASE_NEUTRAL:
         default:
-            face_set_rgb(&s, 0, 229, 255);
+            face_set_rgb(&s, 0, 240, 255);
             break;
     }
 
@@ -592,6 +592,7 @@ typedef struct {
     uint16_t rgb; /* pre-packed RGB565 for the current solid colour */
     int32_t glow;
     int32_t weight; /* Q8 0..256 shape crossfade weight */
+    int32_t roundness_q8; /* style r_q8: 256 = reference squircle, >256 rounder */
 } face_draw_ctx_t;
 
 static inline int32_t face_floor_px(int32_t q4) {
@@ -611,8 +612,9 @@ static inline uint16_t face_rgb565(uint8_t r, uint8_t g, uint8_t b) {
                       ((uint16_t)b >> 3));
 }
 
-static inline void face_blend_pixel(face_draw_ctx_t *ctx, int32_t x, int32_t y,
-                                    int32_t alpha) {
+static inline void face_blend_rgb_pixel(face_draw_ctx_t *ctx, int32_t x, int32_t y,
+                                        uint8_t fr, uint8_t fg, uint8_t fb,
+                                        int32_t alpha) {
     if (alpha <= 0 || x < 0 || y < 0 || x >= ctx->w || y >= ctx->h) {
         return;
     }
@@ -625,13 +627,13 @@ static inline void face_blend_pixel(face_draw_ctx_t *ctx, int32_t x, int32_t y,
 
     uint16_t *p = &ctx->fb[y * ctx->w + x];
     if (a >= 255) {
-        *p = ctx->rgb;
+        *p = face_rgb565(fr, fg, fb);
         return;
     }
 
-    uint32_t sr = ((uint32_t)ctx->r * (uint32_t)a) / 255u;
-    uint32_t sg = ((uint32_t)ctx->g * (uint32_t)a) / 255u;
-    uint32_t sb = ((uint32_t)ctx->b * (uint32_t)a) / 255u;
+    uint32_t sr = ((uint32_t)fr * (uint32_t)a) / 255u;
+    uint32_t sg = ((uint32_t)fg * (uint32_t)a) / 255u;
+    uint32_t sb = ((uint32_t)fb * (uint32_t)a) / 255u;
     uint16_t dst = *p;
     if (dst == 0u) {
         /* Over pure black the blend is simply the scaled foreground colour. */
@@ -658,6 +660,11 @@ static inline void face_blend_pixel(face_draw_ctx_t *ctx, int32_t x, int32_t y,
     *p = face_rgb565((uint8_t)nr, (uint8_t)ng, (uint8_t)nb);
 }
 
+static inline void face_blend_pixel(face_draw_ctx_t *ctx, int32_t x, int32_t y,
+                                    int32_t alpha) {
+    face_blend_rgb_pixel(ctx, x, y, ctx->r, ctx->g, ctx->b, alpha);
+}
+
 /* Signed distance (Q4) to alpha: solid inside, 1px anti-aliased edge, then a
  * soft glow falloff outside. */
 static inline int32_t face_shade_alpha(int32_t d_q4, int32_t glow_q4) {
@@ -679,27 +686,50 @@ static inline int32_t face_shade_alpha(int32_t d_q4, int32_t glow_q4) {
     return alpha;
 }
 
+/* Reference-matched squircle eye: superellipse |x/a|^4 + |y/b|^4 = 1
+ * (the fitted reference contour is n~=3.72; n=4 is visually identical),
+ * with the reference's soft inner rim: full cyan interior until ~80% of
+ * the radius, smoothly dimming to a dark teal rim at ~95%, then a crisp
+ * anti-aliased edge against pure black. No broad outer halo is drawn for
+ * the main eyes, matching the reference image's clean black surround.
+ * `r_q8` above 256 blends the contour smoothly toward an ellipse (rounder
+ * expressions such as surprised/sleepy), keeping expression variety. */
 static void face_draw_round_rect(face_draw_ctx_t *ctx,
                                  int32_t cx, int32_t cy,
                                  int32_t hw, int32_t hh,
                                  int32_t rad, int32_t tilt_q8) {
     if (hw < 1 || hh < 1) return;
-    if (rad < 0) rad = 0;
-    rad = face_min(rad, face_min(hw, hh));
-    int32_t glow = ctx->glow;
+    (void)rad; /* corner-radius hint is superseded by squircle roundness */
     int32_t shear_v = (int32_t)(((int64_t)face_abs(tilt_q8) * hw) / 256);
 
-    int32_t xmin = face_floor_px(cx - hw - glow) - 1;
-    int32_t xmax = face_floor_px(cx + hw + glow) + 1;
-    int32_t ymin = face_floor_px(cy - hh - glow - shear_v) - 1;
-    int32_t ymax = face_floor_px(cy + hh + glow + shear_v) + 1;
+    int32_t xmin = face_floor_px(cx - hw) - 1;
+    int32_t xmax = face_floor_px(cx + hw) + 1;
+    int32_t ymin = face_floor_px(cy - hh - shear_v) - 1;
+    int32_t ymax = face_floor_px(cy + hh + shear_v) + 1;
     if (xmin < 0) xmin = 0;
     if (ymin < 0) ymin = 0;
     if (xmax >= ctx->w) xmax = ctx->w - 1;
     if (ymax >= ctx->h) ymax = ctx->h - 1;
+    if (xmin > xmax || ymin > ymax) return;
 
-    int32_t inner_w = hw - rad;
-    int32_t inner_h = hh - rad;
+    /* Q16 reciprocals of the half-sizes in Q4 pixels: u_q16 = ax * inv >> 16. */
+    uint32_t inv_hw_q16 = (uint32_t)(((uint64_t)1u << 32) / (uint32_t)hw);
+    uint32_t inv_hh_q16 = (uint32_t)(((uint64_t)1u << 32) / (uint32_t)hh);
+
+    /* 256 (default) = reference squircle; larger r_q8 blends toward a circle. */
+    int32_t round_q8 = ctx->roundness_q8;
+    int32_t mix_q8 = 0;
+    if (round_q8 > 256) {
+        mix_q8 = (round_q8 - 256) * 2;
+        if (mix_q8 > 256) mix_q8 = 256;
+    }
+
+    /* Radial shading thresholds in Q16 implicit-field units. For n=4:
+     * rho=0.80 -> 0.4096, rho=0.95 -> 0.8145; for a circle: 0.64 / 0.9025. */
+    int32_t full_f_q16 = 26844 + ((41943 - 26844) * mix_q8) / 256;
+    int32_t rim_f_q16 = 53379 + ((59146 - 53379) * mix_q8) / 256;
+    const int32_t rim_shade_q8 = 188; /* 0.734 x brightness, like reference rim */
+
     for (int32_t y = ymin; y <= ymax; ++y) {
         int32_t py = face_pixel_center_q4(y);
         int32_t dy = py - cy;
@@ -710,19 +740,62 @@ static void face_draw_round_rect(face_draw_ctx_t *ctx,
             if (tilt_q8 != 0) {
                 ly -= (int32_t)(((int64_t)dx * tilt_q8) / 256);
             }
-            int32_t ax = face_abs(dx);
-            int32_t ay = face_abs(ly);
-            int32_t qx = ax - inner_w;
-            int32_t qy = ay - inner_h;
-            if (qx < 0) qx = 0;
-            if (qy < 0) qy = 0;
-            int32_t mn = face_min(qx, qy);
-            int32_t mx = face_max(qx, qy);
-            int32_t dist = mx + (mn * 27) / 64;
-            int32_t d = dist - rad;
-            if (d < glow) {
-                face_blend_pixel(ctx, x, y, face_shade_alpha(d, glow));
+            uint32_t ax = (uint32_t)face_abs(dx);
+            uint32_t ay = (uint32_t)face_abs(ly);
+            uint32_t u = (uint32_t)(((uint64_t)ax * inv_hw_q16) >> 16);
+            uint32_t v = (uint32_t)(((uint64_t)ay * inv_hh_q16) >> 16);
+            if (u > 0x20000u) u = 0x20000u;
+            if (v > 0x20000u) v = 0x20000u;
+
+            uint32_t u2 = (uint32_t)(((uint64_t)u * u) >> 16); /* u^2 Q16 */
+            uint32_t v2 = (uint32_t)(((uint64_t)v * v) >> 16);
+            uint32_t f2 = u2 + v2; /* ellipse field, Q16 */
+            uint32_t f4 = (uint32_t)((((uint64_t)u2 * u2) +
+                                      ((uint64_t)v2 * v2)) >> 16);
+            int64_t fdiff = (int64_t)f2 - (int64_t)f4;
+            int32_t f_q16 = (int32_t)((int64_t)f4 + ((fdiff * mix_q8) >> 8));
+
+            /* Analytic anti-aliasing via implicit-field gradient. */
+            uint32_t u3 = (uint32_t)(((uint64_t)u2 * u) >> 16);
+            uint32_t v3 = (uint32_t)(((uint64_t)v2 * v) >> 16);
+            int32_t fu4 = (int32_t)(u3 << 2);
+            int32_t fv4 = (int32_t)(v3 << 2);
+            int32_t fu2 = (int32_t)(u << 1);
+            int32_t fv2 = (int32_t)(v << 1);
+            int32_t fu = fu4 + (int32_t)(((int64_t)(fu2 - fu4) * mix_q8) >> 8);
+            int32_t fv = fv4 + (int32_t)(((int64_t)(fv2 - fv4) * mix_q8) >> 8);
+            int32_t gx = (int32_t)(((int64_t)fu * (int64_t)inv_hw_q16) >> 28);
+            int32_t gy = (int32_t)(((int64_t)fv * (int64_t)inv_hh_q16) >> 28);
+            int32_t grad = face_dist_approx(gx, gy);
+
+            int32_t alpha = 255;
+            if (grad >= 16) {
+                int32_t num = (f_q16 - 65536) * 256;
+                int32_t d_q8 = num / grad;
+                if (d_q8 >= 128) continue;
+                alpha = ((128 - d_q8) * 255) / 256;
+                if (alpha <= 0) continue;
+                if (alpha > 255) alpha = 255;
+            } else if (f_q16 > 65536) {
+                continue;
             }
+
+            int32_t shade_q8 = 256;
+            if (f_q16 > full_f_q16) {
+                if (f_q16 >= rim_f_q16) {
+                    shade_q8 = rim_shade_q8;
+                } else {
+                    int32_t t = ((f_q16 - full_f_q16) * 256) /
+                                (rim_f_q16 - full_f_q16);
+                    int32_t t2 = (t * t) >> 8;
+                    int32_t sm = (int32_t)(((int64_t)t2 * (768 - 2 * t)) >> 8);
+                    shade_q8 = 256 - (((256 - rim_shade_q8) * sm) >> 8);
+                }
+            }
+            uint8_t sr = (uint8_t)(((int32_t)ctx->r * shade_q8 + 128) >> 8);
+            uint8_t sg = (uint8_t)(((int32_t)ctx->g * shade_q8 + 128) >> 8);
+            uint8_t sb = (uint8_t)(((int32_t)ctx->b * shade_q8 + 128) >> 8);
+            face_blend_rgb_pixel(ctx, x, y, sr, sg, sb, alpha);
         }
     }
 }
@@ -1421,13 +1494,20 @@ void buno_face_render(buno_face_t *face,
     int32_t speak_h_q8 = 256 + face_scale_q8(face->speak_q8, 18);
     int32_t speak_w_q8 = 256 - face_scale_q8(face->speak_q8, 4);
 
-    /* Parametric canvas geometry (240x240 bench, 296x240 landscape ready).
-     * The neutral eyes match the square, softly rounded cyan panels in the
-     * Buno reference: no pupils, no mouth, and a clean black surround. */
-    int32_t base_w_q4 = (int32_t)(((int64_t)84 * size_ref * FACE_FIX) / 240);
-    int32_t base_h_q4 = (int32_t)(((int64_t)84 * size_ref * FACE_FIX) / 240);
-    int32_t base_r_q4 = (int32_t)(((int64_t)28 * size_ref * FACE_FIX) / 240);
-    int32_t eye_dx_q4 = (int32_t)(((int64_t)face->width * 52 * FACE_FIX) / 240);
+    /* Parametric canvas geometry matching the 1280x720 reference image:
+     * eye aspect width/height = 400/342 (~6/7), centre spacing = 1.475 x
+     * eye width, and eye width ~31.25% of canvas width (with a 34% of the
+     * short side floor for square panels, capped at 42% of height). This
+     * gives 240x240 bench eyes ~81.6x69.9 px at x~59.9/180.1, y=108, and
+     * 296x240 landscape eyes ~92.5x79.3 px at x~79.8/216.2, y=108. */
+    int32_t min_w_q4 = (int32_t)(((int64_t)face->width * 3125 * FACE_FIX) / 10000);
+    int32_t max_w_q4 = (int32_t)(((int64_t)face->height * 42 * FACE_FIX) / 100);
+    int32_t base_w_q4 = (int32_t)(((int64_t)34 * size_ref * FACE_FIX) / 100);
+    if (base_w_q4 < min_w_q4) base_w_q4 = min_w_q4;
+    if (base_w_q4 > max_w_q4) base_w_q4 = max_w_q4;
+    int32_t base_h_q4 = (base_w_q4 * 6) / 7;
+    int32_t base_r_q4 = base_w_q4 / 3; /* nominal radius snapshot (unused by squircle) */
+    int32_t eye_dx_q4 = (base_w_q4 * 59) / 80; /* half of 1.475 x eye width */
     int32_t cy_base_q4 = (int32_t)(((int64_t)face->height * 108 * FACE_FIX) / 240);
     int32_t glow_q4 = (int32_t)(((int64_t)10 * size_ref * FACE_FIX) / 240);
 
@@ -1522,6 +1602,7 @@ void buno_face_render(buno_face_t *face,
     ctx.rgb = face_rgb565(vis.r, vis.g, vis.b);
     ctx.glow = glow_q4;
     ctx.weight = 256;
+    ctx.roundness_q8 = vis.r_q8;
 
     /* Left eye */
     if (left_shape_morph) {

@@ -16,7 +16,8 @@ extern "C" {
  *
  * Visual contract:
  *   - pure black background (RGB565 0x0000), no mouth, no status lines or text
- *   - two large glowing cyan rounded-rectangle eyes by default
+ *   - two large cyan squircle (superellipse) eyes by default, bright
+ *     (0,240,255) interior with a soft darker teal rim on pure black
  *   - all motion uses eased curves; no linear robotic jumps
  *   - expression changes crossfade/spring in 150..300 ms
  */
