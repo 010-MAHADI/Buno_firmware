@@ -2,6 +2,21 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — ESP-B EMO-Style Procedural Face Renderer (2026-12-27)
+
+### Added & Changed
+- Added `firmware_body/main/face_render.c/.h`, a clean-room integer-only (no ESP-IDF, no libm) procedural face renderer for ESP-B: pure black background, two large glowing cyan rounded-rectangle eyes, no pupils, no mouth, and no status lines/text in normal/idle expressions. Geometry is parametric in canvas fractions (240x240 bench eyes ~76x93 px, radius ~31 px, centres x≈68/172, y≈108; scales to 296x240 landscape).
+- Implemented shape/colour variants for all 36 expression bases with the existing base/intensity/modifier, clip, and `SOUND_REQ` mapping unchanged: rounded-rect eyes, happy arcs with bounce, hearts (pink), red X / shock yellow, rotating spiral (lavender-cyan), tears (light cyan), thinking dots, sad/angry tilts, surprised/sleepy sizing, listening, speaking eye-height pulse. Default palette stays cyan `(0,229,255)` with subtle expression-only colour shifts.
+- Eased motion targeting ≥30 fps (30 ms display frame): 220 ms expression spring transitions (anticipation, overshoot, old/new shape crossfade), 2.5–5 s randomised blinks (thin line squash ~80–115 ms close, 40 ms hold, reopen overshoot, ~20% double-blink), sleepy long close, shared eased idle saccades/gaze + squash-stretch every ~1.5–4 s, and subtle speaking eye-height pulse from `MOUTH_LEVEL`.
+- Rewrote `display.c` around the renderer (native RGB565 PSRAM framebuffer + per-strip byte-swapped DMA flush preserving ST7789 wire order; boot color bars kept), simplified `display.h` to the 8-argument render API, added `now_ms` to the display loop, removed the legacy idle/link-status display path from `app_main.c`, and added `face_render.c` to the component build. Legacy `expression.c/.h` APIs remain intact for existing clip/link tests.
+- Fixed rendering artifacts found by the host harness: switched overlapping pixel compositing from additive to source-over (preventing white saturation on X/spiral strokes and tear-over-eye blends) and dropped sub-3% coverage pixels to avoid stray dark RGB565 blue-truncation pixels.
+- Added `tools/tests/test_face_render.py` with a pixel-level C harness covering black background/no mouth/no status, 240x240 and 296x240 parametric geometry, all 36 bases (shapes, colours, love pink, shock yellow, crying tears, thinking dots, wink/size/tilt), transition timing/anticipation/overshoot, blink timing/squash/reopen/double-blink, shared idle saccades and eased gaze, speaking pulse, modifiers, invalid-input fallback, NULL safety, and wiring/dependency assertions.
+
+### Verification
+- Local: `python tools/gen_protocol.py --check` OK; `python -m unittest discover -s tools/tests` 76 tests OK (9 Windows App Control skips; the new face harness executed and passed on a local run); `face_render.c` and `expression.c` compile cleanly with `gcc -std=c11 -O2 -Wall -Wextra -Wshadow -Werror`.
+- CI: GitHub Actions run `51987370684` for `66c9684` passed `Host Tests, Protocol Sync & Secret Scan`, `Build ESP-A (buno-mind)`, and `Build ESP-B (buno-body)`. Artifacts: `buno-body-firmware` ID `17927507830` (`https://github.com/010-MAHADI/Buno_firmware/actions/runs/51987370684/artifacts/17927507830`), `buno-mind-firmware` ID `17927108317`.
+- Physical bench retest on ESP-B remains pending (flash new `buno-body-firmware`, verify pure black background, cyan rounded-rectangle eyes, no mouth/status lines, eased blink/saccade/transition behaviour, unchanged clip/`SOUND_REQ`). No hardware, G1, or G2 pass is claimed; no pins/voice references changed; no release tag created.
+
 ## [Unreleased] — Fix ESP-A M7 Opus Sound Task Stack Crash (2026-12-26)
 
 ### Fixed
