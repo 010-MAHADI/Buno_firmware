@@ -295,7 +295,7 @@ def _print_wake_word_list(wake_words: list[dict[str, object]]) -> None:
             f"{str(item['model']):<{model_width}}  "
             f"{str(item['phrase']):<{phrase_width}}  {targets}"
         )
-    print("\nSpecial values: nihaoxiaozhi, hiesp, disabled")
+    print("\nSpecial values: buno (ESP32-S3 MultiNet English), nihaoxiaozhi, hiesp, disabled")
 
 
 def _board_supports_wake_word(
@@ -340,6 +340,26 @@ def _wake_word_sdkconfig_options(
     elif normalized == "hiesp":
         normalized = "wn9s_hiesp" if target in _LITE_WAKE_WORD_TARGETS else "wn9_hiesp"
 
+    # Buno uses an outward-facing MultiNet English custom wake word. Keep the
+    # WakeNet aliases below available as an explicit fallback.
+    if normalized in {"buno", "multinet", "mn6_en"}:
+        # ESP-SR's English mn6_en model is only selectable on ESP32-S3.
+        if target != "esp32s3":
+            raise ValueError(
+                f"MultiNet mn6_en custom wake word is not supported for target {target}"
+            )
+        options = [
+            "CONFIG_WAKE_WORD_DISABLED=n",
+            "CONFIG_USE_ESP_WAKE_WORD=n",
+            "CONFIG_USE_AFE_WAKE_WORD=n",
+            "CONFIG_USE_CUSTOM_WAKE_WORD=y",
+            "CONFIG_SR_MN_EN_MULTINET6_QUANT=y",
+        ]
+        return "mn6_en", options, [
+            "CONFIG_USE_CUSTOM_WAKE_WORD",
+            "CONFIG_SR_MN_EN_MULTINET6_QUANT",
+        ]
+
     # Every build starts from a fresh sdkconfig. Models default to disabled in
     # ESP-SR; board and target presets must not select a particular model.
     options = [
@@ -347,6 +367,10 @@ def _wake_word_sdkconfig_options(
         "CONFIG_USE_ESP_WAKE_WORD=n",
         "CONFIG_USE_AFE_WAKE_WORD=n",
         "CONFIG_USE_CUSTOM_WAKE_WORD=n",
+        # Clear a board-scoped English MultiNet choice when WakeNet or
+        # disabled wins. Selecting another member of the Kconfig choice
+        # deselects the board default cleanly.
+        "CONFIG_SR_MN_EN_NONE=y",
     ]
 
     if normalized == "disabled":
@@ -1525,6 +1549,8 @@ def _configure_build(
     sdkconfig_append: list[str],
     board_name: str,
     preview: bool,
+    *,
+    board_defaults: Optional[Path] = None,
 ) -> None:
     """Configure target, board identity and sdkconfig defaults in one CMake run."""
     sdkconfig = Path("sdkconfig")
@@ -1546,6 +1572,8 @@ def _configure_build(
     defaults = []
     if Path("sdkconfig.defaults").exists():
         defaults.append("sdkconfig.defaults")
+    if board_defaults is not None and Path(board_defaults).exists():
+        defaults.append(Path(board_defaults).as_posix())
     defaults.append(fragment.as_posix())
     _run_idf(
         f"-DIDF_TARGET={target}",
@@ -1715,13 +1743,19 @@ def build_board(
             ([option.split("=", 1)[0]], "--language")
         )
         wake_word_supported = _board_supports_wake_word(target, sdkconfig_append)
+        board_defaults = _BOARDS_DIR / Path(board_type) / "sdkconfig.defaults"
         requested_wake_word = wake_word
         if requested_wake_word is None:
             requested_wake_word = "disabled"
             if wake_word_supported:
-                requested_wake_word = (
-                    "nihaoxiaozhi" if selected_language in {"zh-CN", "zh-TW"} else "hiesp"
-                )
+                if board_type == "buno-mind":
+                    requested_wake_word = "mn6_en"
+                else:
+                    requested_wake_word = (
+                        "nihaoxiaozhi"
+                        if selected_language in {"zh-CN", "zh-TW"}
+                        else "hiesp"
+                    )
         (
             selected_wake_word,
             wake_word_options,
@@ -1734,13 +1768,15 @@ def build_board(
             )
         user_options.extend(wake_word_options)
         validation_symbols.append((wake_word_symbols, "--wake-word"))
-        display_name_option = _wake_word_display_option(
-            selected_wake_word,
-            wake_word_display_name,
-        )
-        if display_name_option is not None:
-            user_options.append(display_name_option)
-            user_options.append(_wake_word_model_id_option(selected_wake_word))
+        display_name_option = None
+        if selected_wake_word != "mn6_en":
+            display_name_option = _wake_word_display_option(
+                selected_wake_word,
+                wake_word_display_name,
+            )
+            if display_name_option is not None:
+                user_options.append(display_name_option)
+                user_options.append(_wake_word_model_id_option(selected_wake_word))
 
         # A build entry may carry semantic defaults to preserve an existing
         # board-specific behavior after it moves out of hardcoded C++.
@@ -1788,12 +1824,15 @@ def build_board(
             sdkconfig_append,
             name,
             preview,
+            board_defaults=board_defaults,
         )
-        late_display_options = _late_wake_word_display_options(
-            selected_wake_word,
-            wake_word_display_name,
-            display_name_option,
-        )
+        late_display_options = []
+        if selected_wake_word != "mn6_en":
+            late_display_options = _late_wake_word_display_options(
+                selected_wake_word,
+                wake_word_display_name,
+                display_name_option,
+            )
         if late_display_options:
             sdkconfig_append = _merge_sdkconfig_options(
                 sdkconfig_append,
@@ -1804,6 +1843,7 @@ def build_board(
                 sdkconfig_append,
                 name,
                 preview,
+                board_defaults=board_defaults,
             )
             display_name_option = late_display_options[0]
         for symbols, option_name in validation_symbols:
@@ -1908,8 +1948,9 @@ def main(argv: Optional[list[str]] = None) -> None:
         metavar="MODEL",
         help=(
             "Wake-word model (for example wn9_jarvis_tts), "
-            "'nihaoxiaozhi', 'hiesp', or 'disabled'. Defaults to nihaoxiaozhi "
-            "for zh-CN/zh-TW and hiesp otherwise; disabled on unsupported boards"
+            "'buno' (ESP32-S3 MultiNet English), 'nihaoxiaozhi', 'hiesp', "
+            "or 'disabled'. Defaults to buno for buno-mind, nihaoxiaozhi for "
+            "zh-CN/zh-TW and hiesp otherwise; disabled on unsupported boards"
         ),
     )
     parser.add_argument(

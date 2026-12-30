@@ -47,10 +47,11 @@ private:
     // multinet 相关成员变量
     esp_mn_iface_t* multinet_ = nullptr;
     model_iface_data_t* multinet_model_data_ = nullptr;
+    bool commands_allocated_ = false;
     srmodel_list_t *models_ = nullptr;
     bool owns_models_ = false;
     char* mn_name_ = nullptr;
-    std::string language_ = "cn";
+    std::string language_ = "en";
     int duration_ = 3000;
     float threshold_ = 0.2;
     std::deque<Command> commands_;
@@ -72,6 +73,7 @@ private:
 
     void FeedSamples(const int16_t* data, size_t samples, bool mono);
     void ParseWakenetModelConfig();
+    void ReleaseModel();
 };
 
 #endif

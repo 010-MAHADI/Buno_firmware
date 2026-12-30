@@ -172,13 +172,14 @@ class ConfiguredAssetsTest(unittest.TestCase):
         return base, files
 
     def run_builder(self, root, model=None, name_length=32, max_size=None,
-                    model_directory=None):
+                    model_directory=None, extra_lines=()):
         sdkconfig = root / "sdkconfig"
         sdkconfig.write_text(
             'CONFIG_IDF_TARGET="esp32s3"\n' + (
                 f"CONFIG_USE_AFE_WAKE_WORD=y\nCONFIG_SR_WN_{model.upper()}=y\n"
                 if model else "CONFIG_WAKE_WORD_DISABLED=y\n"
-            ), encoding="utf-8",
+            ) + "".join(f"{line}\n" for line in extra_lines),
+            encoding="utf-8",
         )
         if model:
             model_dir = root / "models/wakenet_model" / (model_directory or model)
@@ -192,6 +193,38 @@ class ConfiguredAssetsTest(unittest.TestCase):
                 "--name_length", str(name_length)]
         if max_size is not None:
             args.extend(["--max_size", str(max_size)])
+        return subprocess.run(args, text=True, capture_output=True)
+
+    def run_multinet_builder(self, root, *, language="en", create_models=True,
+                             model_names=("mn6_en", "fst")):
+        sdkconfig = root / "sdkconfig"
+        lines = [
+            'CONFIG_IDF_TARGET="esp32s3"',
+            "CONFIG_USE_CUSTOM_WAKE_WORD=y",
+            "CONFIG_SR_MN_EN_MULTINET6_QUANT=y",
+            "# CONFIG_SR_MN_EN_NONE is not set",
+            "# CONFIG_SR_MN_CN_MULTINET6_QUANT is not set",
+            'CONFIG_CUSTOM_WAKE_WORD="buno"',
+            'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Buno"',
+            "CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=20",
+        ]
+        if language is not None:
+            lines.append(f'CONFIG_CUSTOM_WAKE_WORD_LANGUAGE="{language}"')
+        sdkconfig.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if create_models:
+            payloads = {
+                "mn6_en": b"selected mn6 weights",
+                "fst": b"selected fst weights",
+            }
+            for name in model_names:
+                model_dir = root / "models/multinet_model" / name
+                model_dir.mkdir(parents=True)
+                (model_dir / "_MODEL_INFO_").write_bytes(b"model info")
+                (model_dir / "weights").write_bytes(payloads[name])
+        args = [sys.executable, str(ROOT / "scripts/build_default_assets.py"),
+                "--sdkconfig", str(sdkconfig), "--base_assets", str(root / "base.bin"),
+                "--output", str(root / "configured.bin"),
+                "--esp_sr_model_path", str(root / "models")]
         return subprocess.run(args, text=True, capture_output=True)
 
     def test_cli_replaces_models_and_preserves_custom_ui(self):
@@ -254,6 +287,124 @@ class ConfiguredAssetsTest(unittest.TestCase):
                     base.write_bytes(corrupt)
                     with self.assertRaises(ValueError):
                         BUILD.read_assets_entries(base)
+
+    def test_cli_packages_buno_single_english_multinet_wake_word(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base, original = self.base_pack(root)
+            before = base.read_bytes()
+            result = self.run_multinet_builder(root, language="en")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            files = BUILD.read_assets_entries(root / "configured.bin")
+            self.assertEqual(base.read_bytes(), before)
+            for resource in ("font.bin", "image.bin", "layout.json"):
+                self.assertEqual(files[resource], original[resource])
+            self.assertNotIn("old-speech.bin", files)
+            index = json.loads(files["index.json"][0])
+            self.assertEqual(index["srmodels"], "srmodels.bin")
+            self.assertEqual(
+                index["multinet_model"],
+                {
+                    "language": "en",
+                    "duration": 3000,
+                    "threshold": 0.2,
+                    "commands": [
+                        {"command": "buno", "text": "Buno", "action": "wake"}
+                    ],
+                },
+            )
+            models = files["srmodels.bin"][0]
+            self.assertIn(b"mn6_en", models)
+            self.assertIn(b"fst", models)
+            self.assertIn(b"selected mn6 weights", models)
+            self.assertIn(b"selected fst weights", models)
+            self.assertNotIn(b"old Chinese model", models)
+            self.assertNotIn(b"selected model weights", models)
+
+    def test_cli_derives_buno_multinet_language_from_model_when_missing(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.base_pack(root)
+            self.assertEqual(
+                BUILD.read_custom_wake_word_from_sdkconfig(
+                    self._write_multinet_sdkconfig(root, language=None)
+                ).get("language"),
+                None,
+            )
+            result = self.run_multinet_builder(root, language=None)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            files = BUILD.read_assets_entries(root / "configured.bin")
+            index = json.loads(files["index.json"][0])
+            self.assertEqual(index["multinet_model"]["language"], "en")
+            self.assertEqual(
+                index["multinet_model"]["commands"],
+                [{"command": "buno", "text": "Buno", "action": "wake"}],
+            )
+
+    def _write_multinet_sdkconfig(self, root, language):
+        lines = [
+            'CONFIG_IDF_TARGET="esp32s3"',
+            "CONFIG_USE_CUSTOM_WAKE_WORD=y",
+            "CONFIG_SR_MN_EN_MULTINET6_QUANT=y",
+            'CONFIG_CUSTOM_WAKE_WORD="buno"',
+            'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Buno"',
+            "CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=20",
+        ]
+        if language is not None:
+            lines.append(f'CONFIG_CUSTOM_WAKE_WORD_LANGUAGE="{language}"')
+        sdkconfig = root / "sdkconfig"
+        sdkconfig.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return sdkconfig
+
+    def test_cli_rejects_custom_wake_word_without_multinet_models(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.base_pack(root)
+            result = self.run_multinet_builder(root, create_models=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(
+                "selected ESP-SR MultiNet models are not available",
+                result.stdout + result.stderr,
+            )
+            self.assertFalse((root / "configured.bin").exists())
+
+    def test_cli_rejects_partial_multinet_model_package(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.base_pack(root)
+            result = self.run_multinet_builder(root, model_names=("mn6_en",))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(
+                "selected ESP-SR MultiNet models are not available",
+                result.stdout + result.stderr,
+            )
+            self.assertFalse((root / "configured.bin").exists())
+
+    def test_cli_wakenet_fallback_ignores_custom_wake_word_fields(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.base_pack(root)
+            result = self.run_builder(
+                root,
+                "wn9_hiesp",
+                extra_lines=(
+                    "CONFIG_USE_CUSTOM_WAKE_WORD=n",
+                    "# CONFIG_SR_MN_EN_MULTINET6_QUANT is not set",
+                    "CONFIG_SR_MN_EN_NONE=y",
+                    'CONFIG_CUSTOM_WAKE_WORD="buno"',
+                    'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Buno"',
+                    'CONFIG_CUSTOM_WAKE_WORD_LANGUAGE="en"',
+                    "CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=20",
+                ),
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            files = BUILD.read_assets_entries(root / "configured.bin")
+            index = json.loads(files["index.json"][0])
+            self.assertNotIn("multinet_model", index)
+            models = files[index["srmodels"]][0]
+            self.assertIn(b"wn9_hiesp", models)
+            self.assertIn(b"selected model weights", models)
+            self.assertNotIn(b"selected mn6 weights", models)
 
     def test_cli_rejects_enabled_wake_word_without_a_selected_model(self):
         with tempfile.TemporaryDirectory() as directory:

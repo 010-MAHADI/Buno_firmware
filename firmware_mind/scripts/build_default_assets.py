@@ -738,6 +738,11 @@ def read_custom_wake_word_from_sdkconfig(sdkconfig_path):
                 # Extract string value (remove quotes)
                 value = line.split('=', 1)[1].strip('"')
                 config_values['display'] = value
+            elif 'CONFIG_CUSTOM_WAKE_WORD_LANGUAGE=' in line and not line.startswith('#'):
+                # Extract string value (remove quotes)
+                value = line.split('=', 1)[1].strip('"')
+                if value:
+                    config_values['language'] = value
             elif 'CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=' in line and not line.startswith('#'):
                 # Extract numeric value
                 value = line.split('=', 1)[1]
@@ -755,11 +760,14 @@ def read_custom_wake_word_from_sdkconfig(sdkconfig_path):
         'wake_word' in config_values and 
         'display' in config_values and 
         'threshold' in config_values):
-        return {
+        result = {
             'wake_word': config_values['wake_word'],
             'display': config_values['display'],
             'threshold': config_values['threshold'] / 100.0  # Convert to decimal (20 -> 0.2)
         }
+        if 'language' in config_values:
+            result['language'] = config_values['language']
+        return result
     
     return None
 
@@ -1031,6 +1039,12 @@ def main():
     # 3. Only package multinet models if USE_CUSTOM_WAKE_WORD=y
     if wake_word_config['use_custom_wake_word']:
         multinet_model_paths = get_multinet_model_paths(multinet_model_names, args.esp_sr_model_path)
+        if len(multinet_model_paths) != len(multinet_model_names):
+            print(
+                "Error: USE_CUSTOM_WAKE_WORD is enabled but the selected ESP-SR "
+                f"MultiNet models are not available: {', '.join(multinet_model_names)}"
+            )
+            sys.exit(1)
     elif multinet_model_names:
         print(f"  Note: Found multinet models {multinet_model_names} but USE_CUSTOM_WAKE_WORD is disabled, skipping")
     
@@ -1064,8 +1078,10 @@ def main():
     multinet_model_info = None
     
     if custom_wake_word_config and multinet_model_paths:
-        # Determine language from multinet models
-        language = get_language_from_multinet_models(multinet_model_names)
+        # Prefer the configured language, falling back to the selected model
+        # family for sdkconfig files written before the option existed.
+        language = custom_wake_word_config.get('language') or \
+            get_language_from_multinet_models(multinet_model_names)
         
         # Build multinet_model info structure
         multinet_model_info = {

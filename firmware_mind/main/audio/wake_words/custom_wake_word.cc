@@ -9,6 +9,8 @@
 #include <esp_mn_speech_commands.h>
 #include <cJSON.h>
 
+#include <cstring>
+
 #define TAG "CustomWakeWord"
 
 CustomWakeWord::CustomWakeWord()
@@ -16,10 +18,7 @@ CustomWakeWord::CustomWakeWord()
 }
 
 CustomWakeWord::~CustomWakeWord() {
-    if (multinet_model_data_ != nullptr && multinet_ != nullptr) {
-        multinet_->destroy(multinet_model_data_);
-        multinet_model_data_ = nullptr;
-    }
+    ReleaseModel();
 
     if (wake_word_encode_task_stack_ != nullptr) {
         heap_caps_free(wake_word_encode_task_stack_);
@@ -32,6 +31,18 @@ CustomWakeWord::~CustomWakeWord() {
     if (owns_models_ && models_ != nullptr) {
         esp_srmodel_deinit(models_);
     }
+}
+
+void CustomWakeWord::ReleaseModel() {
+    if (commands_allocated_) {
+        esp_mn_commands_free();
+        commands_allocated_ = false;
+    }
+    if (multinet_model_data_ != nullptr && multinet_ != nullptr) {
+        multinet_->destroy(multinet_model_data_);
+    }
+    multinet_model_data_ = nullptr;
+    multinet_ = nullptr;
 }
 
 void CustomWakeWord::ParseWakenetModelConfig() {
@@ -84,49 +95,170 @@ void CustomWakeWord::ParseWakenetModelConfig() {
 
 bool CustomWakeWord::Initialize(AudioCodec* codec, srmodel_list_t* models_list) {
     codec_ = codec;
+    ReleaseModel();
+    if (owns_models_ && models_ != nullptr) {
+        esp_srmodel_deinit(models_);
+        models_ = nullptr;
+        owns_models_ = false;
+    }
+    {
+        std::lock_guard<std::mutex> lock(input_buffer_mutex_);
+        input_buffer_.clear();
+    }
+    last_detected_wake_word_.clear();
     commands_.clear();
+    duration_ = 3000;
+    threshold_ = 0.2f;
+#ifdef CONFIG_CUSTOM_WAKE_WORD_LANGUAGE
+    language_ = CONFIG_CUSTOM_WAKE_WORD_LANGUAGE;
+#elif defined(CONFIG_IDF_TARGET_ESP32S3) || defined(CONFIG_IDF_TARGET_ESP32P4) || \
+    defined(CONFIG_IDF_TARGET_ESP32S31)
+    language_ = "en";
+#else
+    language_ = "cn";
+#endif
+    for (char& c : language_) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+#ifdef CONFIG_CUSTOM_WAKE_WORD_THRESHOLD
+    threshold_ = CONFIG_CUSTOM_WAKE_WORD_THRESHOLD / 100.0f;
+#endif
 
     if (models_list == nullptr) {
-        language_ = "cn";
         models_ = esp_srmodel_init("model");
         owns_models_ = models_ != nullptr;
-#ifdef CONFIG_CUSTOM_WAKE_WORD
-        threshold_ = CONFIG_CUSTOM_WAKE_WORD_THRESHOLD / 100.0f;
-        commands_.push_back({CONFIG_CUSTOM_WAKE_WORD, CONFIG_CUSTOM_WAKE_WORD_DISPLAY, "wake"});
-#endif
     } else {
         models_ = models_list;
         ParseWakenetModelConfig();
     }
 
+    if (commands_.empty()) {
+#ifdef CONFIG_CUSTOM_WAKE_WORD
+        commands_.push_back({CONFIG_CUSTOM_WAKE_WORD, CONFIG_CUSTOM_WAKE_WORD_DISPLAY, "wake"});
+#endif
+    }
+
     if (models_ == nullptr || models_->num == -1) {
-        ESP_LOGE(TAG, "Failed to initialize wakenet model");
+        ESP_LOGE(TAG, "Failed to initialize wake word model list");
+        return false;
+    }
+    if (commands_.empty()) {
+        ESP_LOGE(TAG, "No custom wake word commands are configured");
         return false;
     }
 
-    // 初始化 multinet (命令词识别)
-    mn_name_ = esp_srmodel_filter(models_, ESP_MN_PREFIX, language_.c_str());
+    // Prefer the requested MultiNet language and report the exact model that
+    // ESP-SR actually resolved. English tries mn6_en first, then the other
+    // English models shipped by ESP-SR before giving up.
+    auto find_model = [this](const char* name) -> char* {
+        for (int i = 0; i < models_->num; ++i) {
+            if (models_->model_name[i] != nullptr &&
+                std::strcmp(models_->model_name[i], name) == 0) {
+                return models_->model_name[i];
+            }
+        }
+        return nullptr;
+    };
+
+    const bool english = language_.compare(0, 2, "en") == 0;
+    if (english) {
+        for (const char* preferred : {"mn6_en", "mn7_en", "mn5q8_en"}) {
+            mn_name_ = find_model(preferred);
+            if (mn_name_ != nullptr) {
+                break;
+            }
+        }
+        if (mn_name_ == nullptr) {
+            mn_name_ = esp_srmodel_filter(models_, ESP_MN_PREFIX, ESP_MN_ENGLISH);
+        }
+    } else {
+        mn_name_ = esp_srmodel_filter(models_, ESP_MN_PREFIX, language_.c_str());
+    }
     if (mn_name_ == nullptr) {
-        ESP_LOGW(TAG, "Language '%s' multinet not found, falling back to any multinet model", language_.c_str());
-        mn_name_ = esp_srmodel_filter(models_, ESP_MN_PREFIX, NULL);
+        ESP_LOGW(TAG, "Language '%s' multinet not found, falling back to any multinet model",
+                 language_.c_str());
+        mn_name_ = esp_srmodel_filter(models_, ESP_MN_PREFIX, nullptr);
     }
     if (mn_name_ == nullptr) {
         ESP_LOGE(TAG, "Failed to initialize multinet, mn_name is nullptr");
         ESP_LOGI(TAG, "Please refer to https://pcn7cs20v8cr.feishu.cn/wiki/CpQjwQsCJiQSWSkYEvrcxcbVnwh to add custom wake word");
         return false;
     }
+    ESP_LOGI(TAG, "MultiNet model selected: %s (language=%s)", mn_name_, language_.c_str());
+    if (english && std::strcmp(mn_name_, "mn6_en") != 0) {
+        ESP_LOGW(TAG, "MultiNet fallback model %s is active (preferred mn6_en unavailable)",
+                 mn_name_);
+    }
 
     multinet_ = esp_mn_handle_from_name(mn_name_);
+    if (multinet_ == nullptr) {
+        ESP_LOGE(TAG, "Failed to get MultiNet handle for model %s", mn_name_);
+        return false;
+    }
     multinet_model_data_ = multinet_->create(mn_name_, duration_);
+    if (multinet_model_data_ == nullptr) {
+        ESP_LOGE(TAG, "Failed to create MultiNet model data for %s", mn_name_);
+        return false;
+    }
     multinet_->set_det_threshold(multinet_model_data_, threshold_);
     input_buffer_.reserve(multinet_->get_samp_chunksize(multinet_model_data_));
-    esp_mn_commands_clear();
-    for (int i = 0; i < commands_.size(); i++) {
-        esp_mn_commands_add(i + 1, commands_[i].command.c_str());
+    esp_err_t alloc_err = esp_mn_commands_alloc(multinet_, multinet_model_data_);
+    if (alloc_err != ESP_OK) {
+        ESP_LOGE(TAG, "Failed to allocate MultiNet command list err=%d",
+                 static_cast<int>(alloc_err));
+        ReleaseModel();
+        return false;
     }
-    esp_mn_commands_update();
-    
-    multinet_->print_active_speech_commands(multinet_model_data_);
+    commands_allocated_ = true;
+    size_t added_commands = 0;
+    for (size_t i = 0; i < commands_.size(); ++i) {
+        esp_err_t err = esp_mn_commands_add(
+            static_cast<int>(i + 1), commands_[i].command.c_str());
+        if (err == ESP_OK) {
+            added_commands++;
+            ESP_LOGI(TAG, "Registered wake command id=%u phrase=\"%s\" display=\"%s\"",
+                     static_cast<unsigned>(i + 1), commands_[i].command.c_str(),
+                     commands_[i].text.c_str());
+        } else {
+            ESP_LOGE(TAG, "Failed to add wake command id=%u phrase=\"%s\" err=%d",
+                     static_cast<unsigned>(i + 1), commands_[i].command.c_str(),
+                     static_cast<int>(err));
+        }
+    }
+    if (added_commands == 0) {
+        ESP_LOGE(TAG, "No MultiNet wake commands were accepted");
+        ReleaseModel();
+        return false;
+    }
+    esp_mn_error_t* command_errors = esp_mn_commands_update();
+    size_t active_commands = added_commands;
+    if (command_errors != nullptr && command_errors->num > 0) {
+        active_commands = added_commands > static_cast<size_t>(command_errors->num)
+                              ? added_commands - static_cast<size_t>(command_errors->num)
+                              : 0;
+        ESP_LOGW(TAG, "MultiNet rejected %d wake command(s)", command_errors->num);
+        if (command_errors->phrases != nullptr) {
+            for (int i = 0; i < command_errors->num; ++i) {
+                const esp_mn_phrase_t* phrase = command_errors->phrases[i];
+                ESP_LOGW(TAG, "Rejected wake command: %s",
+                         (phrase != nullptr && phrase->string != nullptr)
+                             ? phrase->string : "<unknown>");
+            }
+        }
+    }
+    if (active_commands == 0) {
+        ESP_LOGE(TAG, "No MultiNet wake commands are active after update");
+        ReleaseModel();
+        return false;
+    }
+    ESP_LOGI(TAG, "MultiNet ready: model=%s threshold=%.2f commands=%u",
+             mn_name_, threshold_, static_cast<unsigned>(active_commands));
+
+    if (multinet_->print_active_speech_commands != nullptr) {
+        multinet_->print_active_speech_commands(multinet_model_data_);
+    }
 #if CONFIG_SEND_WAKE_WORD_DATA
     if (!wake_word_audio_cache_.Initialize(16000 * 2)) {
         ESP_LOGW(TAG, "Wake-word audio upload disabled: PSRAM cache allocation failed");
@@ -202,14 +334,29 @@ void CustomWakeWord::FeedSamples(const int16_t* data, size_t samples, bool mono)
         if (mn_state == ESP_MN_STATE_DETECTED) {
             esp_mn_results_t *mn_result = multinet_->get_results(multinet_model_data_);
             for (int i = 0; i < mn_result->num && running_; i++) {
-                ESP_LOGI(TAG, "Custom wake word detected: command_id=%d, string=%s, prob=%f", 
-                        mn_result->command_id[i], mn_result->string, mn_result->prob[i]);
-                auto& command = commands_[mn_result->command_id[i] - 1];
+                const int command_id = mn_result->command_id[i];
+                const float score = mn_result->prob[i];
+                if (command_id < 1 ||
+                    command_id > static_cast<int>(commands_.size())) {
+                    ESP_LOGW(TAG,
+                             "Ignoring detection with out-of-range command_id=%d "
+                             "score=%.3f model=%s",
+                             command_id, score, mn_name_);
+                    continue;
+                }
+                auto& command = commands_[command_id - 1];
+                ESP_LOGI(TAG,
+                         "Wake word detection: phrase=\"%s\" display=\"%s\" "
+                         "command_id=%d phrase_id=%d score=%.3f model=%s "
+                         "string=\"%s\" raw_string=\"%s\"",
+                         command.command.c_str(), command.text.c_str(), command_id,
+                         static_cast<int>(mn_result->phrase_id[i]), score, mn_name_,
+                         mn_result->string, mn_result->raw_string);
                 if (command.action == "wake") {
                     last_detected_wake_word_ = command.text;
                     running_ = false;
                     input_buffer_.clear();
-                    
+
                     if (wake_word_detected_callback_) {
                         wake_word_detected_callback_(last_detected_wake_word_);
                     }

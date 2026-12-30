@@ -850,9 +850,9 @@ class TargetConfigurationTests(unittest.TestCase):
         )
 
     def test_configure_build_uses_all_cmake_values_in_one_run(self):
-        previous_cwd = Path.cwd()
-        try:
-            with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            previous_cwd = Path.cwd()
+            try:
                 os.chdir(temp_dir)
                 Path("sdkconfig").write_text(
                     'CONFIG_IDF_TARGET="esp32s3"\nCONFIG_OLD_VARIANT=y\n',
@@ -891,13 +891,74 @@ class TargetConfigurationTests(unittest.TestCase):
                     "reconfigure",
                     preview=False,
                 )
-        finally:
-            os.chdir(previous_cwd)
+            finally:
+                os.chdir(previous_cwd)
+
+    def test_configure_build_inserts_board_defaults_before_generated_fragment(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            previous_cwd = Path.cwd()
+            try:
+                os.chdir(temp_dir)
+                Path("sdkconfig.defaults").write_text(
+                    "CONFIG_PROJECT_DEFAULT=y\n",
+                    encoding="utf-8",
+                )
+                board_defaults = Path("main/boards/buno-mind/sdkconfig.defaults")
+                board_defaults.parent.mkdir(parents=True)
+                board_defaults.write_text(
+                    'CONFIG_CUSTOM_WAKE_WORD="buno"\n',
+                    encoding="utf-8",
+                )
+
+                with mock.patch.object(build, "_run_idf") as run_idf:
+                    build._configure_build(
+                        "esp32s3",
+                        ["CONFIG_USE_CUSTOM_WAKE_WORD=y"],
+                        "buno-mind",
+                        preview=False,
+                        board_defaults=board_defaults,
+                    )
+
+                run_idf.assert_called_once_with(
+                    "-DIDF_TARGET=esp32s3",
+                    "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;"
+                    "main/boards/buno-mind/sdkconfig.defaults;"
+                    "build/xiaozhi-build.sdkconfig.defaults",
+                    "-DBOARD_NAME=buno-mind",
+                    "reconfigure",
+                    preview=False,
+                )
+            finally:
+                os.chdir(previous_cwd)
+
+    def test_configure_build_skips_missing_board_defaults(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            previous_cwd = Path.cwd()
+            try:
+                os.chdir(temp_dir)
+                with mock.patch.object(build, "_run_idf") as run_idf:
+                    build._configure_build(
+                        "esp32s3",
+                        ["CONFIG_BOARD_TYPE_TEST=y"],
+                        "test-board",
+                        preview=False,
+                        board_defaults=Path("main/boards/missing/sdkconfig.defaults"),
+                    )
+
+                run_idf.assert_called_once_with(
+                    "-DIDF_TARGET=esp32s3",
+                    "-DSDKCONFIG_DEFAULTS=build/xiaozhi-build.sdkconfig.defaults",
+                    "-DBOARD_NAME=test-board",
+                    "reconfigure",
+                    preview=False,
+                )
+            finally:
+                os.chdir(previous_cwd)
 
     def test_configure_build_replaces_stale_sdkconfig_backup(self):
-        previous_cwd = Path.cwd()
-        try:
-            with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            previous_cwd = Path.cwd()
+            try:
                 os.chdir(temp_dir)
                 Path("sdkconfig").write_text(
                     'CONFIG_IDF_TARGET="esp32s3"\n',
@@ -921,8 +982,8 @@ class TargetConfigurationTests(unittest.TestCase):
                     Path("sdkconfig.old").read_text(encoding="utf-8"),
                     'CONFIG_IDF_TARGET="esp32s3"\n',
                 )
-        finally:
-            os.chdir(previous_cwd)
+            finally:
+                os.chdir(previous_cwd)
 
 
 class BuildOptionTests(unittest.TestCase):
@@ -1173,6 +1234,130 @@ class BuildOptionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid wake word"):
             build._wake_word_sdkconfig_options("wn11_ru_privetesp", "esp32s3")
 
+    def test_buno_multinet_wake_word_selects_custom_engine(self):
+        for alias in ("buno", "multinet", "mn6_en", "BUNO"):
+            with self.subTest(alias=alias):
+                model, options, symbols = build._wake_word_sdkconfig_options(
+                    alias,
+                    "esp32s3",
+                )
+                self.assertEqual(model, "mn6_en")
+                self.assertIn("CONFIG_WAKE_WORD_DISABLED=n", options)
+                self.assertIn("CONFIG_USE_ESP_WAKE_WORD=n", options)
+                self.assertIn("CONFIG_USE_AFE_WAKE_WORD=n", options)
+                self.assertIn("CONFIG_USE_CUSTOM_WAKE_WORD=y", options)
+                self.assertIn("CONFIG_SR_MN_EN_MULTINET6_QUANT=y", options)
+                self.assertFalse(
+                    any(option.startswith("CONFIG_SR_WN_") for option in options)
+                )
+                self.assertEqual(
+                    symbols,
+                    ["CONFIG_USE_CUSTOM_WAKE_WORD",
+                     "CONFIG_SR_MN_EN_MULTINET6_QUANT"],
+                )
+        for target in ("esp32", "esp32c3", "esp32c5", "esp32c6", "esp32p4", "esp32s31"):
+            with self.subTest(target=target):
+                with self.assertRaisesRegex(ValueError, "MultiNet.*not supported"):
+                    build._wake_word_sdkconfig_options("buno", target)
+
+    def test_wakenet_or_disabled_clears_board_multinet_choice(self):
+        for wake_word in ("hiesp", "wn9_jarvis_tts", "disabled"):
+            with self.subTest(wake_word=wake_word):
+                _, options, _ = build._wake_word_sdkconfig_options(
+                    wake_word,
+                    "esp32s3",
+                )
+                self.assertIn("CONFIG_SR_MN_EN_NONE=y", options)
+                self.assertIn("CONFIG_USE_CUSTOM_WAKE_WORD=n", options)
+                self.assertNotIn("CONFIG_SR_MN_EN_MULTINET6_QUANT=y", options)
+        model, options, symbols = build._wake_word_sdkconfig_options(
+            "disabled",
+            "esp32s3",
+        )
+        self.assertEqual(model, "disabled")
+        self.assertIn("CONFIG_SR_MN_EN_NONE=y", options)
+        self.assertEqual(symbols, ["CONFIG_WAKE_WORD_DISABLED"])
+
+    def test_buno_board_scoped_defaults_are_single_english_phrase(self):
+        board_defaults = (
+            ROOT / "main/boards/buno-mind/sdkconfig.defaults"
+        ).read_text(encoding="utf-8")
+        expected = [
+            "CONFIG_USE_CUSTOM_WAKE_WORD=y",
+            "CONFIG_SR_MN_EN_MULTINET6_QUANT=y",
+            'CONFIG_CUSTOM_WAKE_WORD="buno"',
+            'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Buno"',
+            'CONFIG_CUSTOM_WAKE_WORD_LANGUAGE="en"',
+            "CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=20",
+        ]
+        for option in expected:
+            self.assertIn(option, board_defaults)
+        self.assertEqual(
+            [line for line in board_defaults.splitlines()
+             if line.startswith("CONFIG_CUSTOM_WAKE_WORD")],
+            [
+                'CONFIG_CUSTOM_WAKE_WORD="buno"',
+                'CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Buno"',
+                'CONFIG_CUSTOM_WAKE_WORD_LANGUAGE="en"',
+                "CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=20",
+            ],
+        )
+        # Shared defaults must not force MultiNet or custom wake-word values on
+        # other boards; buno-mind opts in through its board-scoped file.
+        for shared in ("sdkconfig.defaults", "sdkconfig.defaults.esp32s3"):
+            shared_text = (ROOT / shared).read_text(encoding="utf-8")
+            for key in ("CUSTOM_WAKE_WORD", "SR_MN_EN_", "SR_MN_CN_"):
+                self.assertNotIn(key, shared_text)
+
+    def test_buno_kconfig_language_defaults_to_chinese_for_other_boards(self):
+        kconfig = (ROOT / "main/Kconfig.projbuild").read_text(encoding="utf-8")
+        language = kconfig.split(
+            "config CUSTOM_WAKE_WORD_LANGUAGE\n", 1
+        )[1].split("\nconfig ", 1)[0]
+        self.assertIn('default "cn"', language)
+        self.assertIn("depends on USE_CUSTOM_WAKE_WORD", language)
+
+    def test_buno_explicit_hiesp_fallback_overrides_board_defaults(self):
+        with _mock_idf_pipeline() as (_, configure, validate):
+            build.build_board(
+                "buno-mind",
+                name_filter="buno-mind",
+                wake_word="hiesp",
+                idf_version=(6, 1, 0),
+            )
+            fragment = configure.call_args.args[1]
+            self.assertIn("CONFIG_USE_AFE_WAKE_WORD=y", fragment)
+            self.assertIn("CONFIG_SR_WN_WN9_HIESP=y", fragment)
+            self.assertIn("CONFIG_USE_CUSTOM_WAKE_WORD=n", fragment)
+            self.assertIn("CONFIG_SR_MN_EN_NONE=y", fragment)
+            self.assertFalse(
+                any(item.startswith("CONFIG_SR_MN_EN_MULTINET") for item in fragment)
+            )
+            self.assertEqual(
+                configure.call_args.kwargs["board_defaults"],
+                Path("main/boards/buno-mind/sdkconfig.defaults"),
+            )
+            validate.assert_any_call(
+                ["CONFIG_USE_AFE_WAKE_WORD", "CONFIG_SR_WN_WN9_HIESP"],
+                "--wake-word",
+            )
+
+    def test_buno_explicit_disable_overrides_board_defaults(self):
+        with _mock_idf_pipeline() as (_, configure, _):
+            build.build_board(
+                "buno-mind",
+                name_filter="buno-mind",
+                wake_word="disabled",
+                idf_version=(6, 1, 0),
+            )
+            fragment = configure.call_args.args[1]
+            self.assertIn("CONFIG_WAKE_WORD_DISABLED=y", fragment)
+            self.assertIn("CONFIG_USE_CUSTOM_WAKE_WORD=n", fragment)
+            self.assertIn("CONFIG_SR_MN_EN_NONE=y", fragment)
+            self.assertFalse(
+                any(item.startswith("CONFIG_SR_WN_") for item in fragment)
+            )
+
     def test_wake_word_disabled_selects_no_model(self):
         model, options, symbols = build._wake_word_sdkconfig_options(
             "disabled",
@@ -1229,9 +1414,9 @@ class BuildOptionTests(unittest.TestCase):
         )
 
     def test_configured_build_options_are_verified(self):
-        previous_cwd = Path.cwd()
-        try:
-            with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            previous_cwd = Path.cwd()
+            try:
                 os.chdir(temp_dir)
                 Path("sdkconfig").write_text(
                     "CONFIG_LANGUAGE_EN_US=y\n",
@@ -1246,13 +1431,13 @@ class BuildOptionTests(unittest.TestCase):
                         ["CONFIG_SR_WN_UNKNOWN"],
                         "--wake-word",
                     )
-        finally:
-            os.chdir(previous_cwd)
+            finally:
+                os.chdir(previous_cwd)
 
     def test_disabled_build_options_accept_symbols_hidden_by_kconfig(self):
-        previous_cwd = Path.cwd()
-        try:
-            with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            previous_cwd = Path.cwd()
+            try:
                 os.chdir(temp_dir)
                 Path("sdkconfig").write_text(
                     "CONFIG_SELECTED_STYLE=y\n"
@@ -1285,8 +1470,8 @@ class BuildOptionTests(unittest.TestCase):
                         ["CONFIG_HIDDEN_BY_DEPENDENCY=y"],
                         "--build-options-json",
                     )
-        finally:
-            os.chdir(previous_cwd)
+            finally:
+                os.chdir(previous_cwd)
 
     def test_lcd_board_exposes_curated_display_options(self):
         config = json.loads(
@@ -1683,21 +1868,27 @@ class BuildOptionTests(unittest.TestCase):
             build._normalize_build_options([], {"raw_sdkconfig": "CONFIG_FOO=y"})
 
 
+@contextlib.contextmanager
+def _mock_idf_pipeline():
+    # Resolve real board presets and build options; replace only SDK execution.
+    with (
+        mock.patch.object(build, "_prepare_target") as prepare,
+        mock.patch.object(build, "_configure_build") as configure,
+        mock.patch.object(build, "_validate_configured_symbols") as validate,
+        mock.patch.object(build, "_validate_configured_options"),
+        mock.patch.object(build, "_run_idf"),
+        mock.patch.object(build, "merge_bin"),
+        contextlib.redirect_stdout(io.StringIO()),
+        contextlib.redirect_stderr(io.StringIO()),
+    ):
+        yield prepare, configure, validate
+
+
 class LanguageBuildTests(unittest.TestCase):
     @contextlib.contextmanager
     def mock_idf(self):
-        # Resolve real board presets and build options; replace only SDK execution.
-        with (
-            mock.patch.object(build, "_prepare_target") as prepare,
-            mock.patch.object(build, "_configure_build") as configure,
-            mock.patch.object(build, "_validate_configured_symbols") as validate,
-            mock.patch.object(build, "_validate_configured_options"),
-            mock.patch.object(build, "_run_idf"),
-            mock.patch.object(build, "merge_bin"),
-            contextlib.redirect_stdout(io.StringIO()),
-            contextlib.redirect_stderr(io.StringIO()),
-        ):
-            yield prepare, configure, validate
+        with _mock_idf_pipeline() as mocks:
+            yield mocks
 
     def test_all_variants_default_to_english_and_accept_every_language(self):
         with contextlib.redirect_stderr(io.StringIO()):
@@ -1735,7 +1926,23 @@ class LanguageBuildTests(unittest.TestCase):
                         )
                         validate.assert_any_call([expected.split("=", 1)[0]], "--language")
                         models = [item for item in fragment if item.startswith("CONFIG_SR_WN_")]
-                        if variant["wake_word_supported"]:
+                        if variant["board"] == "buno-mind":
+                            # Buno keeps its single English MultiNet wake word
+                            # regardless of the UI language selection.
+                            self.assertEqual(models, [])
+                            self.assertIn("CONFIG_USE_CUSTOM_WAKE_WORD=y", fragment)
+                            self.assertIn("CONFIG_SR_MN_EN_MULTINET6_QUANT=y", fragment)
+                            self.assertIn("CONFIG_WAKE_WORD_DISABLED=n", fragment)
+                            validate.assert_any_call(
+                                ["CONFIG_USE_CUSTOM_WAKE_WORD",
+                                 "CONFIG_SR_MN_EN_MULTINET6_QUANT"],
+                                "--wake-word",
+                            )
+                            self.assertEqual(
+                                configure.call_args.kwargs["board_defaults"],
+                                Path("main/boards/buno-mind/sdkconfig.defaults"),
+                            )
+                        elif variant["wake_word_supported"]:
                             chinese = language in {"zh-CN", "zh-TW"}
                             if target in {"esp32c3", "esp32c5", "esp32c6"}:
                                 model = "WN9S_NIHAOXIAOZHI" if chinese else "WN9S_HIESP"
@@ -2089,9 +2296,9 @@ class BoardSourceTests(unittest.TestCase):
 
 class ZipTests(unittest.TestCase):
     def test_zip_is_always_recreated(self):
-        previous_cwd = Path.cwd()
-        try:
-            with tempfile.TemporaryDirectory() as temp_dir:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            previous_cwd = Path.cwd()
+            try:
                 os.chdir(temp_dir)
                 Path("build").mkdir()
                 Path("build/merged-binary.bin").write_bytes(b"new firmware")
@@ -2106,8 +2313,8 @@ class ZipTests(unittest.TestCase):
                         archive.read("merged-binary.bin"),
                         b"new firmware",
                     )
-        finally:
-            os.chdir(previous_cwd)
+            finally:
+                os.chdir(previous_cwd)
 
 
 if __name__ == "__main__":

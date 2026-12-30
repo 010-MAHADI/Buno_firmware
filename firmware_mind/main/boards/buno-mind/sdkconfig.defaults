@@ -1,0 +1,10 @@
+# Buno ESP-A custom wake word (ESP-SR MultiNet English, mn6_en).
+# Board-scoped defaults: scripts/build.py loads this file before its generated
+# fragment, so explicit --wake-word selections (for example --wake-word hiesp)
+# still override these values.
+CONFIG_USE_CUSTOM_WAKE_WORD=y
+CONFIG_SR_MN_EN_MULTINET6_QUANT=y
+CONFIG_CUSTOM_WAKE_WORD="buno"
+CONFIG_CUSTOM_WAKE_WORD_DISPLAY="Buno"
+CONFIG_CUSTOM_WAKE_WORD_LANGUAGE="en"
+CONFIG_CUSTOM_WAKE_WORD_THRESHOLD=20

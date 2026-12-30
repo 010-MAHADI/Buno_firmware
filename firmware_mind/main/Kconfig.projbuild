@@ -1056,6 +1056,13 @@ config CUSTOM_WAKE_WORD_DISPLAY
     help
         Greeting sent to the server after wake word detection
 
+config CUSTOM_WAKE_WORD_LANGUAGE
+    string "Custom Wake Word Language"
+    default "cn"
+    depends on USE_CUSTOM_WAKE_WORD
+    help
+        MultiNet language code for the custom wake word: "en" or "cn".
+
 config CUSTOM_WAKE_WORD_THRESHOLD
     int "Custom Wake Word Threshold (%)"
     default 20
