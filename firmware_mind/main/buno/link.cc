@@ -10,6 +10,7 @@
 #include <freertos/task.h>
 
 #include "boards/buno-mind/config.h"
+#include "emotion_map.h"
 #include "mcp_server.h"
 #include "mood.h"
 #include "sound_player.h"
@@ -105,6 +106,25 @@ void Link::RegisterMcpTools() {
             int hold_ms = props["hold_ms"].value<int>();
             SetExpression(static_cast<uint8_t>(base), static_cast<uint8_t>(intensity),
                           static_cast<uint8_t>(modifier), static_cast<uint16_t>(hold_ms));
+            return true;
+        });
+
+    mcp.AddTool(
+        "self.buno.set_emotion",
+        "Set Buno's expression on ESP-B using a XiaoZhi emotion name (for example neutral, happy, "
+        "laughing, sad, angry, crying, loving, sleepy, surprised, shocked, thinking, winking, "
+        "cool, relaxed, confident, confused). Uses the existing emotion map and EXPR_SET protocol.",
+        PropertyList({
+            Property("emotion", kPropertyTypeString),
+        }),
+        [this](const PropertyList& props) -> ToolResult {
+            const std::string emotion = props["emotion"].value<std::string>();
+            if (emotion.empty()) {
+                return std::unexpected(std::string("emotion must not be empty"));
+            }
+            if (!SetEmotion(emotion.c_str())) {
+                return std::unexpected("Unknown emotion: " + emotion);
+            }
             return true;
         });
 
@@ -287,6 +307,15 @@ void Link::SetExpression(uint8_t base, uint8_t intensity, uint8_t modifier, uint
     if (clip_id != 0u) {
         PlayClip(clip_id, false, intensity);
     }
+}
+
+bool Link::SetEmotion(const char* emotion) {
+    ExpressionMapping mapped;
+    if (!MapXiaoZhiEmotion(emotion, &mapped)) {
+        return false;
+    }
+    SetExpression(mapped.base, mapped.intensity, mapped.modifier, 0);
+    return true;
 }
 
 bool Link::PlayClip(uint16_t clip_id, bool loop, uint8_t intensity) {

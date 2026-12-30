@@ -74,6 +74,8 @@ public:
     bool IsSpeaking() const;
 
     void SetExpression(uint8_t base, uint8_t intensity = 2, uint8_t modifier = 0, uint16_t hold_ms = 0);
+    /* Map a XiaoZhi emotion name (for example "angry") and send it to ESP-B. */
+    bool SetEmotion(const char* emotion);
     bool PlayClip(uint16_t clip_id, bool loop = false, uint8_t intensity = 2);
     void SetGaze(int8_t x, int8_t y, uint8_t speed = 50);
     void SetBrightness(uint8_t auto_mode, uint8_t value);

@@ -255,6 +255,31 @@ class M2LogicTests(unittest.TestCase):
             EMOTION_HARNESS,
         )
 
+    def test_mind_mcp_set_emotion_uses_shared_emotion_map(self) -> None:
+        link_cc = (MIND_BUNO / "link.cc").read_text(encoding="utf-8")
+        link_h = (MIND_BUNO / "link.h").read_text(encoding="utf-8")
+
+        self.assertIn("bool SetEmotion(const char* emotion);", link_h)
+
+        tool_start = link_cc.index('"self.buno.set_emotion"')
+        tool_end = link_cc.index("});", tool_start)
+        tool = link_cc[tool_start:tool_end]
+        self.assertIn('Property("emotion", kPropertyTypeString)', tool)
+        self.assertIn('emotion must not be empty', tool)
+        self.assertIn('Unknown emotion: ', tool)
+        self.assertIn("SetEmotion(emotion.c_str())", tool)
+
+        set_emotion_start = link_cc.index("bool Link::SetEmotion(const char* emotion)")
+        set_emotion_end = link_cc.index("\n}\n", set_emotion_start)
+        body = link_cc[set_emotion_start:set_emotion_end]
+        self.assertIn("MapXiaoZhiEmotion(emotion, &mapped)", body)
+        self.assertIn(
+            "SetExpression(mapped.base, mapped.intensity, mapped.modifier, 0)",
+            body,
+        )
+        self.assertIn("return false;", body)
+        self.assertIn("return true;", body)
+
     def test_expression_and_lipsync_real_source(self) -> None:
         cc = shutil.which("gcc")
         if not cc:
