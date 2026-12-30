@@ -2,6 +2,20 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — ESP-A Single-Phrase MultiNet Wake Word + MCP `set_emotion` (2026-12-30)
+
+### Added & Changed
+- Added board-scoped MultiNet English wake word defaults in `firmware_mind/main/boards/buno-mind/sdkconfig.defaults`: single command `"buno"` (display `"Buno"`, language `"en"`, threshold `20` / 0.2), `CONFIG_USE_CUSTOM_WAKE_WORD=y`, `CONFIG_SR_MN_EN_MULTINET6_QUANT=y`. Other boards are unaffected; built-in `"Hi ESP"` WakeNet remains selectable with `--wake-word hiesp` (or `disabled`).
+- Updated `scripts/build.py` with `buno`/`multinet`/`mn6_en` aliases restricted to ESP32-S3, `buno-mind` defaulting to `mn6_en`, board-scoped defaults ordering, and `CONFIG_SR_MN_EN_NONE=y` when WakeNet/disabled overrides a board MultiNet default.
+- Updated `scripts/build_default_assets.py` to read `CONFIG_CUSTOM_WAKE_WORD_LANGUAGE`, emit single-command English MultiNet metadata, package `mn6_en` + `fst`, and fail if any selected MultiNet model directory is missing.
+- Hardened `main/audio/wake_words/custom_wake_word.cc/.h`: re-init resets state and frees owned model/commands via `esp_mn_commands_free()`; English selection prefers `mn6_en` then `mn7_en`/`mn5q8_en`/`ESP_MN_ENGLISH` with fallback logging; command add/update errors and `command_id` bounds are checked; every detection logs phrase/display/id/score/model/strings. Added `CUSTOM_WAKE_WORD_LANGUAGE` to `main/Kconfig.projbuild` (default `"cn"`, Buno override `"en"`). Documented all upstream edits in `docs/PATCHES.md`.
+- Added `self.buno.set_emotion` MCP tool in `main/buno/link.cc/.h`: maps XiaoZhi emotion names (for example `"angry"`) through the existing `emotion_map`/`EXPR_SET` path; rejects empty/unknown names without changing the expression. No new protocol or upstream file change.
+
+### Verification
+- Local: `python tools/gen_protocol.py --check` OK; `python tools/gen_buno_clips.py --check` OK; `python tools/laptop_mind.py --self-test` and `python tools/fake_body.py --self-test` OK; `python -m unittest discover -s tools/tests` 77 tests OK (12 skipped); targeted `firmware_mind` asset/language tests 19 OK; build-option/target/zip tests 51 OK (1 skipped). Full local `firmware_mind/scripts/tests` is limited by Windows MinGW lacking `-std=c++23` and App Control.
+- CI: GitHub Actions run `52757541143` for `ea0ca1d9` passed Host Tests, Build ESP-A (`buno-mind`), and Build ESP-B (`buno-body`); `buno-mind-firmware` artifact ID `18244457322` (`https://github.com/010-MAHADI/Buno_firmware/actions/runs/52757541143/artifacts/18244457322`).
+- Hardware acoustic wake-word testing and `set_emotion` end-to-end on ESP-B remain pending because physical microphones/speaker have not arrived; no hardware or G1/G2 pass is claimed. MultiNet runtime cannot run on the host (prebuilt ESP32 libraries).
+
 ## [Unreleased] — Cherry-Pick Upstream XiaoZhi Fixes (2026-12-27)
 
 ### Fixed
