@@ -2,6 +2,20 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Laptop-only Camera Vision Prototype (2026-12-31)
+
+### Added & Changed
+- Added host-only `tools/vision_test/camera_vision_test.py`: laptop webcam frames are checked locally with OpenCV's Haar frontal-face detector and log bounding-box coordinates/sizes or no-face status; only a `V` key press sends one JPEG to the server. No firmware camera code, GPIO, pin plan, or voice reference was changed.
+- Added `server/vision_proxy.py`, a localhost-only Gemini `generateContent` proxy. It reads `GEMINI_API_KEY` from `server/.env`, sends the key in the HTTPS header (never the URL), does not log it, rejects empty/echoed answers on the client, and suppresses key-like output. No continuous image upload is implemented.
+- The upstream XiaoZhi server already has `/mcp/vision/explain`, but its Gemini VLLM implementation appends a Chinese-only response instruction. The laptop test therefore uses the repo-local proxy to preserve a Bangla prompt/answer without modifying upstream files.
+- Added focused unit tests for JPEG validation, Bangla prompt handling, credential isolation/suppression, and real non-empty response requirements. Added `tools/vision_test/README.md` with F-drive installation and run steps.
+
+### Verification
+- PyPI install on F: `opencv-python==4.12.0.88` with `numpy==2.2.6`; the packaged Haar cascade loaded successfully. The system Python 3.14 OpenCV wheel did not include that cascade; installation was completed through the existing F-drive Python 3.12 runtime without disabling Smart App Control.
+- `python -m unittest tools.tests.test_vision_proxy -v`: 7 tests passed. Laptop camera log included `face detected (1): x=252, y=261, width=109, height=109` and `no face detected` after the face left the frame.
+- One camera JPEG was submitted to the local proxy; Gemini returned a non-empty Bengali answer: “এই ছবিটি সম্পূর্ণ কালো বা অন্ধকারময়। এতে কোনো নির্দিষ্ট বস্তু বা দৃশ্য দৃশ্যমান নয়।” (The captured frame appeared dark to Gemini.)
+- ESP-A USB UVC enumeration, recognition accuracy, and G8 hardware verification remain pending until the USB camera module arrives. No hardware-verified claim is made.
+
 ## [Unreleased] — Final Documentation Sync (2026-12-31, documentation-only)
 
 ### Changed (docs only; no firmware/server behaviour change)
