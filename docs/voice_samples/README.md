@@ -24,7 +24,12 @@ voice-cloning model. Its output can still differ in timbre, age, and delivery
 from a short reference recording. Treat the clone-test files as approximate
 listening samples, not proof of an exact match.
 
-No final voice is locked. Mahadi will listen to the comparison clips and decide.
+Voice approval is withheld. Mahadi rejected the `clone_test/` comparison clips
+on 2026-12-27 because they did not sound like the four locked reference
+recordings; no final voice is locked, and no override or replacement reference
+is permitted without Mahadi's approval. EdgeTTS Bengali audio is currently
+blocked (service/IP route), so Bengali generation from an EdgeTTS base cannot
+be relied on. Keep all four reference files and this README in place.
 GPT-SoVITS is not currently a bilingual alternative: its upstream README lists
 English, Japanese, Korean, Cantonese, and Chinese cross-lingual support, but not
 Bangla.
@@ -32,8 +37,10 @@ Bangla.
 ## Clone comparison samples
 
 [`clone_test/`](./clone_test/) contains six OpenVoice results: main and
-secondary each have the English greeting and both Bangla test lines. Samples
-are for listening and do not imply voice approval.
+secondary each have the English greeting and both Bangla test lines. These were
+**rejected on 2026-12-27** as unlike the reference voices; they remain only as
+historical listening evidence and do not imply voice approval. Do not use them
+as Buno's output or delete the reference files.
 
 Test lines:
 

@@ -2,6 +2,17 @@
 
 All notable changes to the Buno project are documented in this file.
 
+## [Unreleased] — Final Documentation Sync (2026-12-31, documentation-only)
+
+### Changed (docs only; no firmware/server behaviour change)
+- Synchronized all plan/status/decision docs to Mahadi's final 2026-12-31 decisions: `Plans/Buno_plan.md` (v3.3), `Plans/prototype_plan_phase_1.md` (v3.3), `Plans/buno-final-goal-plan.md` (v3.3), `Plans/Buno_Coding_Plan.md` (v2.4, 2026-12-31), `Plans/Buno_Pin_Diagram.md` (v1.4, 2026-12-31), `AGENTS.md`, `README.md`, `docs/DECISIONS.md`, `docs/BOARDS.md`, `docs/M3_HARDWARE_TEST.md`, `docs/voice_samples/README.md`.
+- **Mics/pins:** exactly two INMP441 on ESP-A (left `GPIO6`/I2S0, right `GPIO15`/I2S1); `GPIO6` not free and not LDR; `GPIO16` remains `AMP_SD`; 4-mic design dropped. Final light sensor **bare LDR on ESP-A `GPIO10`** (`3.3V -> LDR -> GPIO10 -> 10k -> GND`, top-front facing up), **BH1750 dropped**, no auto-brightness; docs state existing BH1750/auto-brightness code remains until a later code task. ESP-B `GPIO1` reserved for headset sense (design unconfirmed, never LDR).
+- **Display/body/charging:** final display bare 2.01" `240×296` ST7789P3 landscape behind black acrylic (15-pin FPC, no PCB; bench `240×240` module prototype only; FPC details `[VERIFY]`); DVP camera fallback dropped (USB UVC only, M6 deferred); EMO exact body size (depth 64.81 mm, height 65.6 mm, width 72 mm), stacked custom PCB (target 64×57 mm, max 65×58 mm, R>=4 mm), mandatory bulk+decoupling caps on both ESP rails, servo rail, amp; coil/skateboard dock normal charging, USB-C backup/fast, exact Qi module unconfirmed; IP2312 5V only.
+- **Behaviour/sleep:** LDR final behaviour documented (sudden light/dark → scared/startled + small sound + limb movement; prolonged dark → yawn/sleepy slow-blink/gradual sleep; idle 10–15 min → display/some sensors off; wake by `"Buno"` or top touch even in dark; soft sleep, not deep sleep); expression + matching sound together rule; `sound_id` append-only, never renumbered.
+- **Milestones/server/voice:** M5 not closed (CUSTOM/OFFICIAL switch exists; auto-fallback/auto-return decided but NOT implemented); M6 deferred; M7 two-mic software CI-green, hardware/G1 pending; M8/M9/M10 noted; own server first with Gemini default/GPT switchable, easiest UI setup with no Docker requirement for Mahadi; smart home wanted later, route unchosen (Home Assistant proposed). Voice: four locked references only, `clone_test/` rejected 2026-12-27, approval withheld, EdgeTTS Bengali blocked (service/IP route). Wake word single `"buno"` MultiNet `mn6_en` threshold 20 + `self.buno.set_emotion` documented; hardware acoustic test pending.
+- **Status/boards:** recorded Mahadi's informal Dec 27 hardware checks (A↔B communication, display face/animation long run with no ESP restart, server communication); formal gates/soak and mic/speaker conversation remain pending; MAC readout/strict guard pending. Updated `docs/BOARDS.md` stale "Waiting M0 flash" status.
+- **Not updated:** `Plans/Buno_Pin_Diagram_Visual.pdf` remains v1.2; manual regeneration pending to match `Buno_Pin_Diagram.md` v1.4 (two-mic, LDR GPIO10, final display, ESP-B GPIO1 headset sense, DVP removal). Exact Qi module, headset-sense circuit, and display FPC physical details remain unconfirmed/`[VERIFY]`.
+
 ## [Unreleased] — ESP-A Single-Phrase MultiNet Wake Word + MCP `set_emotion` (2026-12-30)
 
 ### Added & Changed

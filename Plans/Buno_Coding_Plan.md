@@ -1,6 +1,6 @@
-# Buno — Coding Plan (v2.3)
+# Buno — Coding Plan (v2.4)
 
-তারিখ: 2026-12-21 · v2.3: M7-তে দুইটি INMP441 (বাম/ডান) ও I2S0/I2S1 capture; M6 camera user-request-এ defer, G8 pending। GPIO assignments অপরিবর্তিত। Pin text map v1.3-এ মেলানো হয়েছে; visual PDF v1.2 পুরোনো এবং manual regeneration দরকার।
+তারিখ: 2026-12-31 · v2.4 (documentation-only sync; no firmware/server behaviour change): final LDR ESP-A GPIO10 (BH1750 dropped, no auto-brightness; existing BH1750/auto-brightness code remains for a later code task), mics fixed left GPIO6/I2S0 + right GPIO15/I2S1, final display bare 2.01" 240×296 ST7789P3 landscape (240×240 bench module prototype only), DVP fallback dropped (USB UVC only; M6 deferred), ESP-B GPIO1 reserved headset sense, stacked custom PCB/capacitors, coil/skateboard dock normal charging + USB-C backup/fast (exact Qi module unconfirmed), wake word single `"buno"` MultiNet `mn6_en` threshold 20 implemented Dec 30 + `self.buno.set_emotion`, M5 not closed (auto-fallback/auto-return not implemented), voice references locked with `clone_test/` rejected Dec 27. Pin text map v1.4-এ মেলানো হয়েছে; visual PDF v1.2 পুরোনো এবং manual regeneration দরকার।
 এই ফাইলে শুধু **coding**-এর কথা: কী বানাব, কোন code কোন board-এ যাবে, কোথা থেকে নেব, কীভাবে ধাপে ধাপে এগোব।
 Hardware ও পিনের বিস্তারিত আছে `Buno_Pin_Diagram.md` (text) আর `Buno_Pin_Diagram_Visual.pdf` (ছবি)-তে — তিন ফাইলের pin হুবহু এক, বদলালে তিনটাই একসাথে বদলাবে। Product plan আছে `Buno_plan.md`, `prototype_plan_phase_1.md`, `buno-final-goal-plan.md`-তে।
 
@@ -114,7 +114,7 @@ buno/                                   <- একটা monorepo
 │   ├─ main/ (link, display, expression, clips, reflex, sensors, gait, power)
 │   ├─ components/ (প্রয়োজনে: renderer, drivers)
 │   └─ partitions.csv  sdkconfig.defaults
-├─ server/                              <- ✗ কোনো board-এ না (PC/VPS-এ docker)
+├─ server/                              <- ✗ কোনো board-এ না (PC/VPS; easiest UI setup, no Docker requirement for Mahadi)
 │   └─ docker-compose.yml  config/  README.md
 ├─ tools/                               <- ✗ কোনো board-এ না (laptop)
 │   ├─ gen_protocol.py   laptop_mind.py   fake_body.py   flash_helper.md
@@ -142,7 +142,7 @@ buno/                                   <- একটা monorepo
 ২. `main/boards/buno-mind/` বানাও: `config.h` (§৫.১-এর pin), `config.json` (`"type": "buno-mind"`, `"target": "esp32s3"`; type/name-এ শুধু ছোট হাতের অক্ষর, সংখ্যা, `.` ও `-`), `buno_mind_board.cc` (`WifiBoard`-এর সাবক্লাস, `DECLARE_BOARD(BunoMindBoard)`)।
 ৩. `main/Kconfig.projbuild`-এ `BOARD_TYPE_BUNO_MIND` entry, `main/CMakeLists.txt`-এ branch।
 ৪. **Existing কোনো board-এর config বদলাবে না।** আমাদের `type` নাম অনন্য, তাই OTA কখনো stock firmware বসাবে না।
-৫. Build: `python scripts/build.py buno-mind --language en-US --wake-word hiesp` (শুরুতে)। উপলব্ধ wake-word দেখতে `python scripts/build.py --list-wake-words`।
+৫. Build: `python scripts/build.py buno-mind --language en-US` এখন default-এ single-phrase MultiNet `"buno"` (`mn6_en`, threshold 20) দেয় (2026-12-30 implemented, CI-green, hardware acoustic test pending)। Built-in `"Hi ESP"` fallback দরকার হলে `--wake-word hiesp`; `--wake-word disabled`-ও আছে। উপলব্ধ wake-word দেখতে `python scripts/build.py --list-wake-words`।
 ৬. Flash size ১৬MB, partition table project default (`partitions/v2/16m.csv`) — N16R8 module-এর সাথে মেলে। **[VERIFY]** নতুন tag-এ default বদলায়নি।
 
 ### ৪.৩ নিরাপদে অপ্রয়োজনীয় code বাদ — দুই ধাপ
@@ -162,28 +162,31 @@ buno/                                   <- একটা monorepo
 ### ৫.১ `config.h` (পিন plan থেকে; AI এটাই ব্যবহার করবে)
 
 ```c
-// ===== buno-mind (ESP-A) — পিনের উৎস: Buno_Pin_Diagram.md (v1.3) =====
+// ===== buno-mind (ESP-A) — পিনের উৎস: Buno_Pin_Diagram.md (v1.4) =====
 #define AUDIO_INPUT_SAMPLE_RATE   16000
 #define AUDIO_OUTPUT_SAMPLE_RATE  16000      // duplex-এ ঘড়ি এক; পরে 24000 চেষ্টা করা যাবে
 #define AUDIO_I2S_GPIO_BCLK   GPIO_NUM_5     // I2S0 master, mic + amp
 #define AUDIO_I2S_GPIO_WS     GPIO_NUM_4
-#define AUDIO_I2S_GPIO_DIN    GPIO_NUM_6     // mic LEFT (I2S0 RX; mono AFE input)
+#define AUDIO_I2S_GPIO_DIN    GPIO_NUM_6     // mic LEFT (I2S0 RX; mono AFE input; NOT free, NOT LDR)
 #define AUDIO_I2S_GPIO_DOUT   GPIO_NUM_7     // MAX98357A DIN (I2S0 TX)
 #define BUNO_I2S1_GPIO_DIN    GPIO_NUM_15    // mic RIGHT (I2S1 slave RX; DOA)
-#define BUNO_AMP_SD_GPIO      GPIO_NUM_16
+#define BUNO_AMP_SD_GPIO      GPIO_NUM_16    // stays AMP_SD
 #define BUNO_LINK_UART        UART_NUM_1
 #define BUNO_LINK_TX_GPIO     GPIO_NUM_17    // -> B.RX(18), 1k সিরিজ
 #define BUNO_LINK_RX_GPIO     GPIO_NUM_18    // <- B.TX(17), 1k সিরিজ
 #define BUNO_LINK_BAUD        921600
 #define BUNO_B_RESET_GPIO     GPIO_NUM_2     // open-drain, B-র RST-এ
-#define BUNO_CAM_EN_GPIO      GPIO_NUM_14    // spare; DVP/USB-A fallback হলে camera 5V সুইচ
+#define BUNO_CAM_EN_GPIO      GPIO_NUM_14    // spare placeholder only; DVP fallback dropped (2026-12-31)
 #define BUNO_MIC_MUTE_SENSE   GPIO_NUM_1
-#define BUNO_I2C_SDA_GPIO     GPIO_NUM_8     // ঐচ্ছিক DS3231 / DVP SCCB
+#define BUNO_I2C_SDA_GPIO     GPIO_NUM_8     // ঐচ্ছিক DS3231
 #define BUNO_I2C_SCL_GPIO     GPIO_NUM_9
-// USB host (ক্যামেরা): GPIO19 = D-, GPIO20 = D+ (নির্দিষ্ট, বদলানো যাবে না)
-// DVP ক্যামেরা fallback pool: 10,11,12,13,14,21,38,39,40,41,42,47 (ঠিক ১২টা)
+// Planned final LDR (BH1750 dropped; code migration later): GPIO_NUM_10 ADC node (3.3V->LDR->GPIO10->10k->GND)
+// USB host (ক্যামেরা, USB UVC only): GPIO19 = D-, GPIO20 = D+ (নির্দিষ্ট, বদলানো যাবে না)
+// Spare: 11,12,13,14,21,38,39,40,41,42,47 (DVP fallback dropped, no longer reserved)
 // এড়াতে হবে: 0,3,45,46 (strapping), 35-37 (octal PSRAM), 43/44 (console), 48 (RGB LED)
 ```
+
+> **Code-vs-doc note (2026-12-31):** above matches the final pin decisions; the current `config.h` still carries the old comment and has no `BUNO_LDR_GPIO` yet. That code change, BH1750/auto-brightness removal, and 240×296 display migration are later code tasks; this sync is documentation-only.
 
 ### ৫.২ Module তালিকা (`firmware_mind/main/buno/`)
 
@@ -193,7 +196,7 @@ buno/                                   <- একটা monorepo
 | `link` | ESP-B-র সাথে UART client: COBS + CRC16, heartbeat, retry, `HELLO` | M1 |
 | `link_display` | XiaoZhi-র `Display` abstraction-এর সাবক্লাস: emotion/status/chat বার্তা B-কে পাঠায় (**local display নেই**) | M2 |
 | `emotion_map` | XiaoZhi emotion → Buno base expression (নিচের টেবিল) | M2 |
-| `mcp_tools` | `self.buno.*` tool: expression, pose, move, env (BMP280), sensors, photo ইত্যাদি | M2 থেকে |
+| `mcp_tools` | `self.buno.*` tool: expression, `set_emotion` (added 2026-12-30), pose, move, env (BMP280), sensors, photo ইত্যাদি | M2 থেকে |
 | `touch_talk` | B-র `EVT_TOUCH` → `ToggleChatState()` | M3 |
 | `mood` | mood/behavior engine (§৫.৪) | M4 |
 | `provider` | AI profile বদল (official ↔ নিজের server) | M5 |
@@ -203,7 +206,7 @@ buno/                                   <- একটা monorepo
 
 ### ৫.৩ Audio ধাপে ধাপে (ঝুঁকি কমাতে)
 
-1. **M0:** XiaoZhi-র stock duplex I2S codec, **১টা mic (front)** + amp। এতে প্রথম দিনেই কথা বলার assistant চলে।
+1. **M0 (bench only):** XiaoZhi-র stock duplex I2S codec, **১টা mic (front)** + amp। Final/M7 design exactly দুইটি INMP441: বাম GPIO6/I2S0 ও ডান GPIO15/I2S1; `GPIO6` NOT free, NOT LDR; `GPIO16` stays `AMP_SD`।
 2. **M7:** custom codec I2S1 slave আগে enable করে GPIO15 (right) capture করবে, এরপর existing I2S0 master-এর GPIO6 (left) capture চালু হবে। GPIO6-এর mono PCM stream আগের মতো AFE/wake-word/ASR-এ যাবে; দুই block-এর mean-normalized cross-correlation (±8-sample search, confidence ≥0.55) দিয়ে left/right নির্ণয় হবে। সীমার lag বা কম confidence হলে দিক `unknown`; একই দিকের দুই consecutive block না পাওয়া পর্যন্ত ESP-A `GAZE_SET` পাঠাবে না। Threshold/window provisional—synthetic stereo host test software যাচাই করে, actual mic phase, confidence ও acoustic accuracy hardware-এ tune/verify করতে হবে।
 3. সুর/echo: প্রথমে half-duplex; AEC পরে চেষ্টা (`CONFIG_USE_DEVICE_AEC` **[VERIFY]**)।
 4. G1 pass না হওয়া পর্যন্ত hardware DOA verified নয়; ব্যর্থ হলে GPIO6-এর mono AFE path বজায় থাকবে, gaze update বন্ধ থাকবে।
@@ -228,6 +231,8 @@ buno/                                   <- একটা monorepo
 | delicious / kissy / silly | Joy / Love(low) / Mischievous | | | |
 
 - **Device state → মুখ:** listening → Listening; server-এর জন্য অপেক্ষা → Thinking; speaking → `talking` modifier (মুখ `MOUTH_LEVEL` অনুসরণ করে); error → Confused/Offline; Wi-Fi setup মোড → B-র display-তে "setup" overlay।
+- **Expression + matching sound rule:** প্রতিটা expression-এর সাথে matching sound একসাথে বাজবে/দেখাবে; `sound_id` enum append-only, কখনো renumber করা যাবে না (নতুন sound শুধু শেষে যোগ হবে)।
+- **Final light behaviour (LDR on ESP-A `GPIO10`, BH1750 dropped, no auto-brightness):** sudden light/dark → scared/startled expression + small sound + limb movement; prolonged dark → yawn, sleepy slow-blink, gradual sleep; idle 10–15 min → display/some sensors off; wake by `"Buno"` or top touch even in dark; soft sleep, not deep sleep. Existing BH1750/auto-brightness code removal ও LDR driver/behaviour পরে code task।
 
 ### ৫.৫ AI provider (default আর option)
 
@@ -239,6 +244,7 @@ buno/                                   <- একটা monorepo
 - Server URL **runtime-এ বদলানো যায়** (NVS-এ, XiaoZhi-র provisioning/ settings দিয়ে), যাতে firmware নতুন করে flash না করেই profile বদলায়।
 - **সিদ্ধান্ত (Mahadi, 2026-12-15):** main = নিজের server (Gemini/GPT), backup = official
   server English-only। এটা `docs/DECISIONS.md`-তে লেখা থাকবে।
+- **Status (2026-12-31):** M5 **closed নয়**। `CUSTOM`/`OFFICIAL` switch code-এ আছে, কিন্তু server failure-এর পর official XiaoZhi-তে automatic fallback এবং auto-return — decided, **implemented নয়**। Mahadi-র নিজের server setup easiest UI-তে হবে; Docker বাধ্যতামূলক নয় (own server first, Gemini default / GPT switchable)। Smart home পরে চাওয়া হয়েছে; route এখনো unchosen (Home Assistant proposed)।
 
 ### ৫.৬ OTA ও Wi-Fi setup
 
@@ -253,15 +259,15 @@ buno/                                   <- একটা monorepo
 ### ৬.১ `board_pins.h` (পিন plan থেকে)
 
 ```c
-// ===== buno-body (ESP-B) =====
+// ===== buno-body (ESP-B) — Buno_Pin_Diagram.md (v1.4) =====
 #define DISP_SPI_HOST   SPI2_HOST
-#define DISP_CS    GPIO_NUM_10   // (মডিউলে CS না থাকলে সংযোগ ছাড়া)
+#define DISP_CS    GPIO_NUM_10   // (module-এ CS না থাকলে সংযোগ ছাড়া; final bare panel connector [VERIFY])
 #define DISP_MOSI  GPIO_NUM_11
 #define DISP_SCK   GPIO_NUM_12
 #define DISP_DC    GPIO_NUM_13
 #define DISP_RES   GPIO_NUM_14
 #define DISP_BL    GPIO_NUM_21   // PWM, ট্রানজিস্টরের মাধ্যমে
-#define I2C_SDA    GPIO_NUM_8    // IMU 0x68, ToF 0x29, BH1750 0x23, BMP280 0x76, INA226 0x40
+#define I2C_SDA    GPIO_NUM_8    // IMU 0x68, ToF 0x29, BMP280 0x76, INA226 0x40 (BH1750 dropped)
 #define I2C_SCL    GPIO_NUM_9
 #define TOUCH_PIN  GPIO_NUM_16
 #define DROP_FL GPIO_NUM_39
@@ -278,7 +284,11 @@ buno/                                   <- একটা monorepo
 #define LINK_RX    GPIO_NUM_18   // <- A.TX(17), 1k সিরিজ
 #define LINK_BAUD  921600
 #define A_RESET    GPIO_NUM_4    // open-drain, A-র RST-এ
-// spare: 1, 38, 47     এড়াতে হবে: 0,3,45,46,35-37,43/44,48     buzzer/MQ-2 নেই (বাদ, 2026-12-15)
+// spare: 38, 47; GPIO1 reserved for headset sense (design unconfirmed; never LDR)
+// Final display: bare 2.01" 240x296 ST7789P3 landscape, 15-pin FPC, no PCB behind black acrylic
+// (240x240 bench module prototype only; current firmware still 240x240). FPC details [VERIFY].
+// এড়াতে হবে: 0,3,45,46,35-37,43/44,48     buzzer/MQ-2 নেই (বাদ, 2026-12-15)
+// Caps mandatory: bulk + decoupling on both ESP rails, servo rail, and amp.
 ```
 
 ### ৬.২ Module তালিকা (`firmware_body/main/`)
@@ -286,13 +296,13 @@ buno/                                   <- একটা monorepo
 | Module | কাজ | Milestone |
 |---|---|---|
 | `link` | A-র সাথে UART server, heartbeat, `STATE_SYNC`, safe state | M1 |
-| `display` + `renderer` | ST7789 `esp_lcd`, নিজস্ব ছোট renderer (গোল-আয়তক্ষেত্র, arc, লাইন), ৩০ fps, dirty-rect | M1–M2 |
+| `display` + `renderer` | ST7789 `esp_lcd` (current 240×240 bench; final bare 2.01" 240×296 ST7789P3 landscape migration later), নিজস্ব ছোট renderer (গোল-আয়তক্ষেত্র, arc, লাইন), ৩০ fps, dirty-rect | M1–M2 |
 | `expression` | ৩৬ base × ৩ intensity × ৫ modifier = ৫৪০; gaze, blink, breathing স্তর | M4 |
 | `clips` | JSON timeline player (~১৫০ clip) | M4 |
 | `idle` | নিজে নিজে পলক/ঘুম (A না থাকলেও চলে) | M2–M4 |
-| `sensors` | MPU6050, VL53L0X, BH1750, BMP280 (temp+pressure, humidity নেই), TTP223, ৪ bare TCRT5000L drop (প্রতিটায় 220Ω + 10kΩ resistor) | M3 |
+| `sensors` | MPU6050, VL53L0X, BMP280 (temp+pressure, humidity নেই), TTP223, ৪ bare TCRT5000L drop (প্রতিটায় 220Ω + 10kΩ resistor); current firmware still reads legacy BH1750, final hardware uses bare LDR on ESP-A GPIO10 (BH1750 dropped, no auto-brightness; later code task) | M3 |
 | `reflex` | কিনারা/তোলা/পড়া/ধাক্কার সিদ্ধান্ত, **A-র অপেক্ষা ছাড়াই** | M3 |
-| `power` | INA226/219, SoC, thresholds ৩০/২০/১২/৮%, `SERVO_EN` | M8 |
+| `power` | INA226/219, SoC, thresholds ৩০/২০/১২/৮%, `SERVO_EN`; mandatory bulk + decoupling caps on both ESP rails, servo rail, amp | M8 |
 | `gait` | ৪ MG90S সরাসরি GPIO LEDC PWM (GPIO 15,7,6,5) — PCA9685 নেওয়া হচ্ছে না (Mahadi, 2026-12-15); servo 6–8টা হলে তখন যোগ হবে। নিজস্ব gait (clean-room) | M9 |
 | `ota_rx` | A-র পাঠানো firmware লেখা, SHA-256, rollback | M10 |
 
@@ -315,11 +325,11 @@ XiaoZhi-র কথোপকথন (ASR → LLM → TTS) server-এ চলে। 
 
 | | OFFICIAL (backup, English-only) | CUSTOM (main — নিজের server) |
 |---|---|---|
-| কী | `xiaozhi.me` সেবা | `xinnan-tech/xiaozhi-esp32-server` (Docker) |
-| সেটআপ | কিছু না | PC বা VPS-এ Docker "minimal install" (config-file ভিত্তিক, database ছাড়া) |
-| LLM | সেবার নিজস্ব (Qwen ইত্যাদি) | OpenAI-compatible যেকোনোটা: **ChatGPT, Gemini**, আরও অনেক |
+| কী | `xiaozhi.me` সেবা | `xinnan-tech/xiaozhi-esp32-server` (own server first; easiest UI setup, **Docker বাধ্যতামূলক নয়** Mahadi-র জন্য) |
+| সেটআপ | কিছু না | আগে PC, পরে আলাদা ছোট VPS; easiest UI setup, no Docker requirement for Mahadi |
+| LLM | সেবার নিজস্ব (Qwen ইত্যাদি) | OpenAI-compatible যেকোনোটা: **Gemini default, GPT switchable** |
 | ASR | সেবার (English) | **বাংলার জন্য Gemini বা Whisper** (default SenseVoice-এ বাংলা নেই) — মান G3-এ মাপা হবে |
-| TTS | সেবার (English) | বাংলা TTS (EdgeTTS Pradeep/Azure bn-BD) + pitch processing = **custom EMO-ধাঁচের voice** — মান G3-এ শোনা হবে |
+| TTS | সেবার (English) | চারটি locked reference only (`docs/voice_samples/reference/`), কোনো override নয়; OpenVoice conversion mandatory; `clone_test/` Dec 27 rejected, approval withheld; EdgeTTS Bengali audio blocked (service/IP route) — মান G3/voice decision pending |
 | Vision | সেবার | VLLM (ছবি দেখে উত্তর) |
 | গোপনীয়তা | তৃতীয় পক্ষের server-এ কথা যায় | নিজের নিয়ন্ত্রণ (তবে LLM/ASR/TTS API-র কাছে তো যায়) |
 
@@ -336,17 +346,17 @@ XiaoZhi-র কথোপকথন (ASR → LLM → TTS) server-এ চলে। 
 
 | M | লক্ষ্য | **ESP-A-তে upload** (`firmware_mind`) | **ESP-B-তে upload** (`firmware_body`) | নতুন wiring | তুমি যা test করবে | Tag |
 |---|---|---|---|---|---|---|
-| **M0** | কথা বলা assistant চালু | board `buno-mind`, XiaoZhi stock logic, **১ mic**, CUSTOM profile (PC-তে নিজের server; smoke-test-এ OFFICIAL English backup চলবে), wake-word `hiesp` | শুধু board-test: নিজের role, MAC আর LED/serial print | A: INMP441 (front) + MAX98357A + speaker | "Hi ESP" বলো → উত্তর শোনো। দুই board-এর **MAC** জানাও | `mind-v0.1.0` `body-v0.0.1` |
+| **M0** | কথা বলা assistant চালু | board `buno-mind`, XiaoZhi stock logic, **১ mic** (M0 bench; final two mics), CUSTOM profile (PC-তে নিজের server; smoke-test-এ OFFICIAL English backup চলবে), default wake-word single `"buno"` MultiNet `mn6_en` threshold 20, `"Hi ESP"` fallback `--wake-word hiesp` | শুধু board-test: নিজের role, MAC আর LED/serial print | A: INMP441 (front) + MAX98357A + speaker | "Buno"/"Hi ESP" বলো → উত্তর শোনো; hardware wake-word pending। দুই board-এর **MAC** জানাও | `mind-v0.1.0` `body-v0.0.1` |
 | **M1** | দুই board কথা বলে | + `link` (HELLO/HEARTBEAT/PING), B-reset | + `link` server, display চালু (রঙের বার + স্থির চোখ) | UART cross-wire (১kΩ), দুই reset তার, display | B-র display চালু; একটা বন্ধ করলে অন্যটা "no link" দেখায়/log করে; reset তার কাজ করে | `0.2.0` (G2 শুরু) |
 | **M2** | কথায় মুখ বদলায় | + `link_display`, `emotion_map`, `MOUTH_LEVEL` | + renderer v1, mapped ~২১ emotion, idle | — | কথা বলো: মুখের ভাব বদলায়, মুখ নড়ে | `0.3.0` |
 | **M3** | ছোঁয়া, নাড়া, কিনারা | + `touch_talk`, sensor MCP tool | + `sensors` + `reflex` (touch, IMU, ToF, light, BMP280, ৪ IR) | TTP223, MPU6050, VL53L0X, BH1750, BMP280, ৪ bare TCRT5000L + resistor | মাথায় ছোঁয়া → শোনা শুরু; তোলা/ঝাঁকানো/উল্টানো; টেবিলের কিনারা; "তাপমাত্রা কত?" | `0.4.0` → **এরপর "slim" commit (§৪.৩)** |
 | **M4** | পুরো expression engine | + mood engine v1, sound effect | + ৩৬×৩×৫, ~১৫০ clip, lip-sync | — | বিভিন্ন মেজাজ, ২ ঘণ্টা soak | `0.5.0` |
-| **M5** | বাংলা + custom voice (**G3**) | + `provider` (CUSTOM main ↔ OFFICIAL backup) | অপরিবর্তিত | server PC-তে (পরে VPS) | ৫০ বাক্য test, custom voice শোনা, profile বদল | `0.6.0` |
-| **M6** | Camera ও face recognition (**G8**) — user request-এ deferred, skipped for now | এখন কোনো camera/face code নয় | এখন কোনো `IMG_*` preview নয় | — | পরে camera/G8 test; এখনো pending | deferred; no tag |
-| **M7** | 2-mic left/right DOA (**G1 pending**) | custom duplex codec, I2S1 slave capture, `doa`, mono GPIO6 AFE path | অপরিবর্তিত (`GAZE_SET` গ্রহণ) | GPIO6 left mic, GPIO15 right mic; GPIO5/4 clocks shared | synthetic delayed-stereo host test; physical capture/alignment/gaze validation পরে (`docs/M7_HARDWARE_TEST.md`) | `0.8.0` planned, no tag |
+| **M5** | বাংলা + custom voice (**G3**) — **not closed** | `provider` (CUSTOM main ↔ OFFICIAL backup) code-এ আছে; auto-fallback to official XiaoZhi after repeated failures + auto-return decided but **NOT implemented** | অপরিবর্তিত | server PC-তে (পরে VPS; easiest UI, Docker বাধ্যতামূলক নয়) | ৫০ বাক্য test, voice decision (approval withheld; clone_test rejected), profile বদল; G3 pending | `0.6.0` |
+| **M6** | Camera ও face recognition (**G8**) — user request-এ deferred/skipped; DVP fallback dropped | এখন কোনো camera/face code নয়; future path USB UVC only (DVP pin-এ আঁটে না) | এখন কোনো `IMG_*` preview নয় | — | পরে camera/G8 test; এখনো pending | deferred; no tag |
+| **M7** | 2-mic left/right DOA (**G1 pending**) | custom duplex codec, I2S1 slave capture, `doa`, mono GPIO6 AFE path implemented + CI-green | অপরিবর্তিত (`GAZE_SET` গ্রহণ) | GPIO6 left mic, GPIO15 right mic (NOT free, NOT LDR); GPIO5/4 clocks shared | synthetic delayed-stereo host test passed; physical capture/alignment/gaze validation pending (`docs/M7_HARDWARE_TEST.md`) | `0.8.0` planned, no tag |
 | **M8** | ব্যাটারি ও পাওয়ার (**G5**) | + battery কথা | + `power` (INA, ৩০/২০/১২/৮%, shutdown) | ব্যাটারি (1S 4000–5000mAh, PCM ≥5A), IP2312-type Type-C charger, INA226, converter | ব্যাটারি নামলে সতর্কতা; ১০ বার জোর-shutdown; runtime মাপা | `0.9.0` |
 | **M9** | হাঁটা (**G6 পাসের পর**) | + move MCP tool | + `gait` | ৪ MG90S (সরাসরি GPIO 15,7,6,5), SERVO_EN, আলাদা 5–6V servo rail | ৩৫০–৪০০ g dummy নিয়ে ১ মিটার হাঁটা | `0.10.0` |
-| **M10** | OTA, dock, polish (**G7**) | + `ota_forward`, phrase bank, alarm, smart home | + `ota_rx`, dock আচরণ | Qi dock | B-র update A দিয়ে; rollback; পুরো soak | **`1.0.0`** |
+| **M10** | OTA, dock, polish (**G7**) | + `ota_forward`, phrase bank, alarm, smart home (route unchosen; Home Assistant proposed) | + `ota_rx`, dock আচরণ | Coil/skateboard dock normal charging (exact Qi module unconfirmed), USB-C backup/fast | B-র update A দিয়ে; rollback; পুরো soak | **`1.0.0`** |
 
 **Flash নিয়ম:** যে milestone-এ যে কলামে "অপরিবর্তিত" লেখা, সেই board-এ নতুন করে flash লাগবে না (তবে একই release bundle-এর protocol version মিলতে হবে)।
 
@@ -396,7 +406,7 @@ XiaoZhi-র কথোপকথন (ASR → LLM → TTS) server-এ চলে। 
 |---|---|---|
 | ESP-IDF 6.x নতুন; toolchain সমস্যা | M0 আটকে যায় | Linux/Docker/CI; `release/v6.1` branch; docs-এর workaround |
 | Upstream বদলে ভাঙে | build ব্যর্থ | tag-pin, `PATCHES.md`, আমাদের code আলাদা folder-এ |
-| Custom "Buno" wake-word সম্ভব না | নাম ধরে ডাকা যায় না | শুরুতে `hiesp`/touch-to-talk; ESP-SR custom word প্রক্রিয়া **[VERIFY]**; নিজের KWS মডেল |
+| Single-phrase `"buno"` MultiNet acoustic accuracy এখনো hardware-verify হয়নি | ভুল শনাক্ত/মিস | Implemented `mn6_en` threshold 20 + detection logging; `"Hi ESP"` fallback (`--wake-word hiesp`) ও touch-to-talk আছে; physical mics/speaker এলে tune/verify |
 | বাংলা ASR/TTS মান দুর্বল | অভিজ্ঞতা খারাপ | G3-এ একাধিক provider তুলনা |
 | ESP-A একসাথে wake + Wi-Fi + camera + audio টানতে পারে না | glitch | G4 test; ফ্রেম-রেট কমানো; মুখ চেনা শুধু দরকারে; শেষ ভরসা ESP32-P4 |
 | XiaoZhi AFE stereo না নেওয়া | DOA implementation আটকে | AFE-তে GPIO6-এর একটি mono channel; GPIO15-এর আলাদা capture শুধু DOA-র জন্য |
@@ -416,7 +426,16 @@ XiaoZhi-র কথোপকথন (ASR → LLM → TTS) server-এ চলে। 
 | ESP-A-তে নিজস্ব portal | XiaoZhi-র নিজস্ব Wi-Fi provisioning; Buno সেটিং পরে MCP/ছোট পেজ |
 | ESP-A-তে TTS chain/ cache/ phrase bank | TTS server-এ; offline phrase bank M10 (XiaoZhi assets partition) |
 | conversation memory ESP-A-তে | server-এর memory (ঐচ্ছিক); মুখের নাম ESP-A-র flash-এ |
-| Display RST: "কোনো পিন না" | **ESP-B GPIO14 = DISP_RES** (হার্ডওয়্যার reset), servo GPIO 15,7,6,5; B-র spare এখন: 1, 38, 47 (buzzer/MQ-2 বাদ, 2026-12-15) |
+| Display RST: "কোনো পিন না" | **ESP-B GPIO14 = DISP_RES** (হার্ডওয়্যার reset), servo GPIO 15,7,6,5; B-র spare এখন: 38, 47 (GPIO1 headset sense-এর জন্য reserved; buzzer/MQ-2 বাদ) |
+| Display 1.54" 240×240 সব জায়গায় | Bench 240×240 module শুধু prototype; final bare 2.01" 240×296 ST7789P3 landscape behind black acrylic (FPC details `[VERIFY]`) |
+| Light sensor BH1750 ESP-B I2C + auto-brightness | **BH1750 dropped**; bare LDR on ESP-A GPIO10 ADC node, no auto-brightness; existing code removal later |
+| DVP camera fallback | **Dropped** (pin-এ আঁটে না); USB UVC only; M6 deferred |
+| 4-mic array / custom wake-word `[VERIFY]` | Exactly 2× INMP441 (GPIO6 left + GPIO15 right); single `"buno"` MultiNet `mn6_en` threshold 20 implemented Dec 30 |
+| Wake-word / old open items | `self.buno.set_emotion` added; GPIO6 NOT free/LDR, GPIO16 stays `AMP_SD` |
+| Server Docker required | Own server first, easiest UI setup, no Docker requirement for Mahadi; smart home later, route unchosen (Home Assistant proposed) |
+| Charging "USB-C PD 9V open" | Coil/skateboard dock normal charging, USB-C backup/fast, exact Qi module unconfirmed; IP2312 never 9V PD |
+| Voice "final pending / clone samples" | Four locked references only; `clone_test/` rejected Dec 27, approval withheld; EdgeTTS Bengali blocked |
+| Body = DevKits | EMO exact size achieved (depth 64.81, height 65.6, width 72 mm); final stacked custom PCB target 64×57 mm, max 65×58 mm, corners R>=4 mm; caps mandatory |
 | Phase 0a "ESP-A spike" | **M0: stock XiaoZhi ESP-A-তে** (board `buno-mind`) |
 | Offline আচরণ: ESP-A নিজে conversation | conversation **server দরকার** (offline-এ শুধু reflex, expression, মুখ চেনা, alarm) |
 | ক্যামেরা ব্যবহার | XiaoZhi-র vision (server VLLM) + নিজস্ব ESP-DL মুখ চেনা |
@@ -429,10 +448,11 @@ XiaoZhi-র কথোপকথন (ASR → LLM → TTS) server-এ চলে। 
 1. ~~Release default AI profile~~ — **ঠিক হয়েছে (2026-12-15):** main নিজের server, backup official English-only।
 2. ~~Server কোথায় চলবে~~ — **ঠিক হয়েছে:** আগে PC, পরে আলাদা ছোট VPS (Lagbe VPS নয়)।
 3. ~~LLM~~ — **ঠিক হয়েছে:** Gemini default, GPT switchable।
-4. **Wake-word:** `hiesp` ছেড়ে "Buno" কীভাবে — প্রক্রিয়া যাচাইয়ের পর।
-5. **ক্যামেরা:** তোমারটা (G8) নাকি DVP OV2640/OV5640।
+4. ~~Wake-word~~ — **ঠিক হয়েছে (2026-12-30):** single-phrase English MultiNet `"buno"` (`mn6_en`, threshold 20), `"Hi ESP"` fallback, `self.buno.set_emotion`; hardware acoustic verification pending.
+5. ~~ক্যামেরা~~ — **ঠিক হয়েছে:** USB UVC only; DVP fallback dropped (pin-এ আঁটে না); M6 deferred, G8 pending.
 6. **ESP-B-র IMU/ToF ইত্যাদির শেষ মডেল** (MPU6050/VL53L0X বহাল)।
 7. ~~BME280 বনাম SHT31~~ — **BMP280 3.3V কেনা হয়েছে (2026-12-14)**; temp+pressure, humidity নেই। Humidity পরে চাইলে SHT31/BME280 যোগ হবে।
+8. **Open:** exact Qi module; ESP-B `GPIO1` headset sense design; final display FPC tail/stiffener/contact side/pin-1/connector-vs-solder `[VERIFY]`; smart-home route (Home Assistant proposed); voice approval (withheld).
 
 ---
 

@@ -1,8 +1,9 @@
 # Buno M3 Hardware Test Report — Sensors, Reflex, Touch-to-Talk
 
-**Status:** PENDING hardware test. M3 software/CI is green, but no board validation has been submitted yet.
+**Status:** PENDING formal M3 hardware report and gate. M3 software/CI is green; Mahadi verified informal Dec 27 hardware checks (A↔B communication, display face/animation long run with no ESP restart, server communication), but formal M3/M1+M2 checklists and soak are still pending and mic/speaker conversation remains unverified.
 **Target firmware:** `buno-mind 0.4.0` and `buno-body 0.4.0` (protocol `1.0`).
 **Release rule:** Do **not** create/publish the `v0.4.0` tag or claim M3/G2/G3 passed until Mahadi records this report. M3 testing does **not** replace the pending M1+M2 hardware verification or the G2 UART soak.
+**2026-12-31 documentation note:** BH1750 is dropped for future hardware in favor of a bare LDR on ESP-A `GPIO10` with no auto-brightness; the existing BH1750/auto-brightness code and tests below remain valid only for the current firmware until a later code task removes/migrates them. ESP-B `GPIO1` is reserved for headset sense (design unconfirmed). DVP camera fallback is dropped (USB UVC only).
 
 ## 1. Preparation and safety
 
@@ -13,7 +14,7 @@
 3. Keep the current development guard setting (`CONFIG_BUNO_ALLOW_ANY_BOARD=y`) until the strict MAC guard is verified; do not drive peripherals on a mismatched board.
 4. Wire sensors only with 3.3 V power and common ground:
    - Shared I2C: `SDA=GPIO8`, `SCL=GPIO9`, 400 kHz, external pull-ups required (typically 4.7 kΩ–10 kΩ to 3.3 V). Verify no 5 V reaches I2C.
-   - MPU6050 `0x68`, VL53L0X `0x29`, BH1750 `0x23`, BMP280 `0x76` (BMP280 has **no humidity channel**; `ENV_DATA` sends `0xFFFF` unavailable).
+   - MPU6050 `0x68`, VL53L0X `0x29`, BMP280 `0x76` (BMP280 has **no humidity channel**; `ENV_DATA` sends `0xFFFF` unavailable). The current firmware still probes the dropped BH1750 at `0x23` for legacy auto-brightness; final hardware has no BH1750 and instead uses the bare LDR on ESP-A `GPIO10` (no auto-brightness).
    - TTP223 OUT → `GPIO16`; 4× bare TCRT5000L → `GPIO39` FL, `GPIO40` FR, `GPIO41` BL, `GPIO42` BR, each with the locked `220 Ω` + `10 kΩ` network.
    - UART1: ESP-A TX/RX ↔ ESP-B RX/TX at `921,600` baud; keep the 1 kΩ series resistors.
 5. Servos are optional for the first M3 pass. If connected, use the correct 5 V rail/common ground and watch for unexpected motion during lift/edge/obstacle/link-loss tests. `SERVO_EN` (`GPIO2`) must go low on reflex safety events.
@@ -23,7 +24,7 @@
 
 - [ ] Boot log prints the board identity and `SENS` diagnostics about every 5 s; no I2C errors or watchdog resets.
 - [ ] MPU6050 reports plausible acceleration at rest (about ±1 g on the mounted vertical axis) and changes when tilted. Record the actual axis/sign so the upright calibration axis can be confirmed.
-- [ ] BH1750 lux rises when a light is shone on it and falls when covered; auto-brightness follows the documented steps (`<20→25%`, `<100→40%`, `<300→60%`, `<800→80%`, else `100%`).
+- [ ] Current-firmware only (BH1750 is dropped for final hardware): BH1750 lux rises when a light is shone on it and falls when covered; legacy auto-brightness follows the documented steps (`<20→25%`, `<100→40%`, `<300→60%`, `<800→80%`, else `100%`). Final hardware instead uses bare LDR on ESP-A `GPIO10` with no auto-brightness; that code migration is pending.
 - [ ] BMP280 temperature is plausible for the room; pressure is near local atmospheric pressure (about 100–102 kPa at low altitude). Confirm `humidity_x100=65535` / `humidity_available=false`.
 - [ ] VL53L0X distance tracks a hand/card from about 30 mm to at least 300 mm; readings recover after removing the target.
 - [ ] TTP223 reports press/release correctly. Confirm active-high and whether an external pull resistor is required `[VERIFY]`.
@@ -43,7 +44,7 @@ Use the serial monitor and the 240×240 display. Sounds are not expected yet: M3
 - [ ] Shake 1–2 impulses: Angry 1; 3+ impulses: Angry 3; confirm the 1 s window/cooldown does not retrigger continuously.
 - [ ] Partial drop/edge (lift one or two drop sensors while still supported): Surprised face + `EVT_EDGE` + `SERVO_EN` low; return all sensors to the surface and confirm recovery.
 - [ ] Obstacle ≤150 mm: Thinking face + `EVT_OBSTACLE` + `SERVO_EN` low; clear >180 mm for 4 samples restores normal behavior. Record actual trigger/clear distances and hysteresis.
-- [ ] Local reflex face overrides ESP-A expressions and expires back to the A state; auto-brightness works in `brightness_mode=auto`.
+- [ ] Local reflex face overrides ESP-A expressions and expires back to the A state; legacy auto-brightness works in `brightness_mode=auto` only for the current firmware (final hardware drops auto-brightness).
 - [ ] Disconnect the UART link: ESP-B enters its safe Confused face, clears the reliable outbox, and does not drive servos. Reconnect and confirm recovery.
 
 ## 4. ESP-A touch-to-talk and sensor MCP checklist
@@ -63,7 +64,7 @@ Use the serial monitor and the 240×240 display. Sounds are not expected yet: M3
 - TCRT5000L `LOW = reflection` polarity, resistor values, and FL/FR/BL/BR mapping.
 - MPU6050 mount orientation, calibration samples, shake/free-fall/upside-down thresholds.
 - Edge debounce, obstacle trigger/clear distances and hysteresis on the actual body.
-- BH1750 auto-brightness thresholds on the final diffuser/panel.
+- Legacy BH1750 auto-brightness thresholds only while the current code remains; dropped for final hardware (bare LDR on ESP-A `GPIO10`, no auto-brightness).
 - BMP280 forced-read latency, pressure plausibility, and humidity-unavailable reporting.
 - VL53L0X timing/accuracy in the final enclosure.
 - Real UART ACK/retry timing and outbox behavior at 921,600 baud.
@@ -82,7 +83,7 @@ CI run: __________
 Date/time: __________
 Boards: ESP-A __________ / ESP-B __________
 Power: USB / battery (voltage: ______)   Wi-Fi: connected / offline
-Sensors connected: MPU6050 / VL53L0X / BH1750 / BMP280 / TTP223 / 4x TCRT5000L
+Sensors connected: MPU6050 / VL53L0X / BH1750 (legacy only; dropped final) / BMP280 / TTP223 / 4x TCRT5000L
 Servos connected: yes / no
 
 Per-checklist result:

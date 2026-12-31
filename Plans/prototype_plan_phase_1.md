@@ -2,7 +2,7 @@
 
 **মেইন ফাইল:** `Buno_plan.md`
 **এই ফাইল:** **Phase 0a (ESP-A risk spike) + Phase 1 (ESP-B body)**-এর সম্পূর্ণ বিস্তারিত পরিকল্পনা — স্ক্র্যাচ থেকে কী করতে হবে, কেন করতে হবে, কীভাবে করতে হবে।
-**Version:** 3.2 — 2026-12-21 (v2.3 coding + v1.3 text pin map)। Buno এখন দুটো ESP32-S3 দিয়ে চলবে: **ESP-A "Mind"** (`firmware_mind`: XiaoZhi fork + `buno-mind` + `main/buno/`) আর **ESP-B "Body"** (`firmware_body`: নিজস্ব ESP-IDF project `buno-body`)। দুইটি INMP441 বাম/ডান headphone-circle-এ; M6 camera user request-এ deferred, G8 pending। Visual pin PDF v1.2-কে manual regenerate করতে হবে।
+**Version:** 3.3 — 2026-12-31 (v2.4 coding + v1.4 text pin map)। Buno এখন দুটো ESP32-S3 দিয়ে চলবে: **ESP-A "Mind"** (`firmware_mind`: XiaoZhi fork + `buno-mind` + `main/buno/`) আর **ESP-B "Body"** (`firmware_body`: নিজস্ব ESP-IDF project `buno-body`)। দুইটি INMP441 বাম/ডান headphone-circle-এ (GPIO6/I2S0 left, GPIO15/I2S1 right; GPIO6 NOT free/LDR, GPIO16 AMP_SD); final light bare LDR ESP-A GPIO10 (BH1750 dropped, no auto-brightness; existing BH1750 code removal later), final display bare 2.01" 240×296 ST7789P3 landscape (240×240 bench prototype only), ESP-B GPIO1 reserved headset sense, DVP fallback dropped (USB UVC only), M6 camera user request-এ deferred, G8 pending। Visual pin PDF v1.2-কে manual regenerate করতে হবে (still stale).
 
 ---
 
@@ -32,7 +32,7 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে দ�
 - পুরো vision (face recognition, enrollment) — Phase 3; Phase 0a-তে শুধু G8 camera যাচাই
 - মোবাইল অ্যাপ — পরে (web portal ESP-A থেকে, Phase 2)
 - লোকাল LLM — চলবে না; জটিল কথা Gemini cloud দিয়ে হবে (EMO-র মতোই)
-- Battery / Qi — **Prototype battery-তে চলবে না, 5V charger-এ চলবে।** Final charging USB-C PD — নিচে §৩.৪-এ নোট দেখো।
+- Battery / Qi — **Prototype battery-তে চলবে না, 5V charger-এ চলবে।** Final charging: coil/skateboard dock normal charging, USB-C backup/fast, exact Qi module unconfirmed (plain 5W final নয়); IP2312 never 9V PD — নিচে §৩.৪-এ নোট দেখো।
 
 ---
 
@@ -47,8 +47,8 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে দ�
 ┌──────────────────────┐  UART1    ┌─────────────────────────────┐
 │  Laptop script       │  921,600  │  ESP-A "MIND"               │
 │  tools/laptop_mind.py│◄─────────►│  ESP32-S3 N16R8 (হাতে আছে)  │
-│  (Phase 1-এ ESP-A-র  │  baud     │  4× mic • Speaker • Camera  │
-│   ভূমিকায়)           │           │  Wake-word • Mood • Portal  │
+│  (Phase 1-এ ESP-A-র  │  baud     │  2× mic • Speaker • Camera  │
+│   ভূমিকায়)           │           │  LDR(GPIO10) • Wake-word    │
 └──────────┬───────────┘           └──────────────┬──────────────┘
            │ UART1 921,600 baud                   │ UART1 921,600 baud
            │ (command/event শুধু)                 │ (command/event শুধু)
@@ -57,7 +57,8 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে দ�
                     │  ESP-B "BODY"               │
                     │  ESP32-S3 N16R8 (দ্বিতীয়টা) │
                     │  Display • Touch • IMU      │
-                    │  ToF • Light • Drop ×4      │
+                    │  ToF • Drop ×4               │
+                    │  GPIO1 headset (reserved)   │
                     │  BMP280 • INA226              │
                     │  4× servo GPIO 15/7/6/5 (পরে)│
                     └─────────────────────────────┘
@@ -70,8 +71,8 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে দ�
 | Audio | 2× INMP441 (left GPIO6/I2S0 master RX+TX duplex; right GPIO15/I2S1 slave RX), MAX98357A + 3 W speaker, 16 kHz mono s16 AFE input | নেই |
 | Vision | camera, face detect/recognize, ArUco dock marker (পরে), photo | নেই |
 | Brain logic | XiaoZhi stack (`xiaozhi-esp32-server` main / `xiaozhi.me` backup), mood/behavior engine, skill (alarm/timer/reminder/to-do/weather/games/smart home), conversation memory, XiaoZhi provisioning, offline phrase bank (M10 assets), ESP-A-র OTA আর ESP-B-তে OTA forward | নেই (কিন্তু ESP-B নিজে idle behavior animate করে) |
-| Display | নেই | 1.54″ ST7789 240×240, expression engine, clip player, overlay |
-| Sensor/actuator | MIC-mute sense (GPIO1) | touch (TTP223), IMU (MPU6050), ToF (VL53L0X), light (BH1750), **BMP280 (0x76)**, 4 bare TCRT5000L drop sensor, 4 servo সরাসরি GPIO 15/7/6/5 (LEDC PWM), **INA226 (0x40)**, SERVO_EN (GPIO2) |
+| Display | নেই | Final: bare 2.01″ 240×296 ST7789P3 landscape behind black acrylic; bench 240×240 prototype only; expression engine, clip player, overlay |
+| Sensor/actuator | MIC-mute sense (GPIO1); final bare LDR on GPIO10 (BH1750 dropped, no auto-brightness; existing code pending removal) | touch (TTP223), IMU (MPU6050), ToF (VL53L0X), **BMP280 (0x76)**, 4 bare TCRT5000L drop sensor, 4 servo সরাসরি GPIO 15/7/6/5 (LEDC PWM), **INA226 (0x40)**, SERVO_EN (GPIO2); GPIO1 reserved headset sense (design unconfirmed) |
 | Real-time নিয়ম | stall হতে পারে (Wi-Fi/TLS); safety-র জন্য কখনো দরকারি না | সব reflex (edge, lift, fall, stall, brownout) আর safe state |
 | Framework | **ESP-IDF v6.x (`release/v6.1`)** — `78/xiaozhi-esp32` fork (`buno-mind` + `main/buno/`) | **ESP-IDF v6.x (`release/v6.1`)** — নিজস্ব `buno-body`, `esp_lcd` ST7789 + clean-room procedural renderer (GPL code কপি নয়) |
 
@@ -100,28 +101,29 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে দ�
 | # | Component | Spec | দাম (যাচাই করা) |
 |---|---|---|---|
 | B1 | ESP32-S3 | দ্বিতীয় N16R8 DevKitC-1 | দাম যাচাই হয়নি |
-| B2 | Display | **1.54" ST7789, 240×240, SPI, non-touch** | **৳495** RoboticsBD (2026-12-10 সকালে 1 pc বাকি ছিল — অর্ডারের আগে স্টক যাচাই করবে; fallback 1.3" ৳450 IoTNest, শুধু stock-এ 1.54" না থাকলে) |
+| B2 | Display | **Prototype bench module: 1.54" ST7789, 240×240, SPI, non-touch** — **final নয়**; final bare 2.01" 240×296 ST7789P3 landscape, 15-pin FPC, no PCB (FPC details `[VERIFY]`) | Prototype module **৳495** RoboticsBD (stock যাচাই করবে) |
 | B3 | Touch | TTP223 capacitive module | **৳20** (Robo Orion) |
 | B4 | IMU | GY-521 MPU6050, 6-axis | **৳229** (RoboticsBD, clone chip; original gold-plated ৳410) |
 | B5 | BMP280 | temperature/pressure (humidity নেই), I2C 0x76 | কেনা হয়েছে (2026-12-14) |
 | B8 | Jumper wire | 60pcs combo (M-F, M-M, F-F) | **৳140** (Electrapac) |
-| B9 | ToF + light | VL53L0X + BH1750 (ESP-B I2C-তে) | দাম যাচাই হয়নি |
+| B9 | ToF | VL53L0X (ESP-B I2C-তে); **BH1750 dropped** — final light bare LDR ESP-A GPIO10 (current BH1750 code legacy until later task) | দাম যাচাই হয়নি |
 | B10 | Drop sensor ×4 | ৪টি bare TCRT5000L + 4×220Ω + 4×10kΩ resistor | কেনা হয়েছে |
 | B11 | Power gauge | **INA226** module (I2C 0x40, ≤20 mΩ shunt) | কেনা হয়েছে |
 | B12 | Power (bench) | 5V 2A phone charger + USB-C cable | ঘরে থাকা |
 
-**মোট (যাচাই করা দামের item, ২ mic): ৳1,759** (delivery আলাদা)। Camera/G8 deferred; camera হাতে আছে, এখন M6-তে কাজ হবে না। বাদ থাকল: দ্বিতীয় ESP32-S3, USB-A breakout, USB-UART adapter, BME280, ToF, light, drop sensor, INA — এগুলোর দাম যাচাই হয়নি।
+**মোট (যাচাই করা দামের item, ২ mic): ৳1,759** (delivery আলাদা)। Camera/G8 deferred; camera হাতে আছে, এখন M6-তে কাজ হবে না। বাদ থাকল: দ্বিতীয় ESP32-S3, USB-A breakout, USB-UART adapter, BMP280, ToF, LDR/light, drop sensor, INA — এগুলোর দাম যাচাই হয়নি।
 
 ### ৩.২ কেন এই পার্টসগুলোই? (Logical সিদ্ধান্ত)
 - **দুটো ESP32-S3 কেন:** এক chip-এ Wi-Fi/TLS + wake-word + camera + display প্রতিযোগিতা করে, flash write-এ glitch আসে, crash হলে reflex-ও থামে। দুটো chip-এ ESP-A stall হলেও ESP-B-র reflex আর মুখ চলতে থাকে। আর audio link দিয়ে পাঠাতেই হয় না — mic, speaker, cloud সব ESP-A-তেই।
 - **INMP441, MAX4466 না:** MAX4466 analog — ESP32-র ADC-তে Wi-Fi-র শব্দ (hiss) ঢোকে, voice recognition খারাপ হয়। INMP441 digital I2S — পরিষ্কার, 24-bit, STT/cloud AI-এর জন্য সঠিক।
 - **দুই mic-ই final M7 design:** headphone-এর দুই circle-এ বাম/ডান INMP441। GPIO6/I2S0-এর বাম mic mono AFE input; GPIO15/I2S1 slave-এর ডান mic cross-correlation DOA-তে জোড়া হবে। ফল শুধু left/right, 360° বা angular accuracy নয়।
-- **Camera সিদ্ধান্ত (G8):** হাতে থাকা USB UVC camera-র chip আর full-speed support নিশ্চিত না। ESP32-S3-র UVC host driver-এর শর্ত: USB 1.1 full-speed compatible camera, MJPEG output, isochronous endpoint max packet ≤ 512, bandwidth < 4 Mbps (iso) / < 8.8 Mbps (bulk); প্রকাশিত example-এ 800×480@15 fps (bulk) বা 480×320@15 fps (iso) পর্যন্ত পাওয়া গেছে। Planning-এ **480×320** ধরতে হবে, 720p bonus। G8 fail করলে ESP-A-তেই DVP OV2640/OV5640 fallback।
-- **Display touch না:** মুখ দেখানোই কাজ, input voice + touch + IMU দিয়ে হবে। Touch display ৳700–1,950, non-touch ৳495 — একই resolution, টাকা বাঁচে।
+- **Camera সিদ্ধান্ত (G8):** হাতে থাকা USB UVC camera-র chip আর full-speed support নিশ্চিত না। ESP32-S3-র UVC host driver-এর শর্ত: USB 1.1 full-speed compatible camera, MJPEG output, isochronous endpoint max packet ≤ 512, bandwidth < 4 Mbps (iso) / < 8.8 Mbps (bulk); প্রকাশিত example-এ 800×480@15 fps (bulk) বা 480×320@15 fps (iso) পর্যন্ত পাওয়া গেছে। Planning-এ **480×320** ধরতে হবে, 720p bonus। **USB UVC only; DVP fallback dropped (2026-12-31, pin-এ আঁটে না)**; M6 deferred, G8 pending।
+- **Display touch না:** মুখ দেখানোই কাজ, input voice + touch + IMU দিয়ে হবে। Prototype bench `240×240` module ৳495; **final bare 2.01" 240×296 ST7789P3 landscape behind black acrylic** (15-pin FPC, no PCB; FPC details `[VERIFY]`); JD9853 photo reference only, not our driver.
+- **Light sensor (final):** BH1750 dropped; bare LDR on ESP-A `GPIO10` ADC node (`3.3V -> LDR -> GPIO10 -> 10kΩ -> GND`, top-front facing up), **no auto-brightness**. Sudden light/dark → scared/startled + small sound + limb movement; prolonged dark → yawn, sleepy slow-blink, gradual sleep; idle 10–15 min → display/some sensors off; wake by `"Buno"` or top touch even in dark; soft sleep, not deep sleep. Existing BH1750/auto-brightness code removal is a later code task.
 - **MPU6050 clone কেন চলবে:** shake/movement-এর জন্য নির্ভুলতা দরকার নেই, শুধু ত্বরণের পরিবর্তন ধরতে পারলেই হবে।
 - **Reflex sensor কেন ESP-B-তে:** edge/obstacle-এর সিদ্ধান্ত দ্রুত নিতে হয় — ESP-A-র উত্তরের অপেক্ষা করা যাবে না। Reflex sensor সব ESP-B-তে, ESP-A-তে শুধু camera/cloud/memory/সিদ্ধান্ত।
 
-### ৩.৩ Pin Plan — দুটো বোর্ডের (text map v1.3; visual PDF v1.2 manual update pending)
+### ৩.৩ Pin Plan — দুটো বোর্ডের (text map v1.4; visual PDF v1.2 manual update pending)
 
 দুটো বোর্ডেই এড়াবে: GPIO 0 (BOOT), 3, 45, 46 (strapping), 35–37 (octal PSRAM), 43/44 (UART0 console/CH343P `'COM'`), 48 (on-board RGB LED)। Buzzer ও MQ-2 নেই।
 
@@ -135,14 +137,15 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে দ�
 | 13 | Display DC | |
 | 14 | Display RES | hardware reset |
 | 21 | Display backlight | LEDC PWM, NPN transistor (BC547) + 1kΩ হয়ে |
-| 8 / 9 | I2C SDA / SCL | MPU6050 0x68 · VL53L0X 0x29 · BH1750 0x23 · **BMP280 0x76** · **INA226 0x40** (PCA9685 না থাকায় INA 0x40-তেই থাকে)। 400 kHz; পুরো bus-এ এক জোড়া 4.7kΩ pull-up |
+| 8 / 9 | I2C SDA / SCL | MPU6050 0x68 · VL53L0X 0x29 · **BMP280 0x76** · **INA226 0x40** (PCA9685 না থাকায় INA 0x40-তেই থাকে)। 400 kHz; পুরো bus-এ এক জোড়া 4.7kΩ pull-up। BH1750 0x23 dropped (current firmware legacy only) |
 | 16 | Touch (TTP223 OUT) | |
 | 39 / 40 / 41 / 42 | Drop sensor FL / FR / BL / BR | ৪ bare TCRT5000L (220Ω LED + 10kΩ collector)। debug USB-Serial/JTAG-এ GPIO 19/20 ফ্রি |
 | 15 / 7 / 6 / 5 | SERVO_1..4 (hip L, hip R, ankle L, ankle R) | সরাসরি LEDC PWM, প্রতিটায় 10kΩ pull-down |
 | 2 | SERVO_EN | active high, servo-rail P-FET/N-FET switch-এ; 100 kΩ pull-down |
 | 17 / 18 | UART1 TX / RX → ESP-A-র link | 1 kΩ series resistor |
 | 4 | A_RESET | open-drain output, ESP-A-র RST pin-এ |
-| 1, 38, 47 | **spare** | |
+| 1 | **reserved headset sense** | design/circuit unconfirmed; never LDR |
+| 38, 47 | **spare** | |
 
 **ESP-A "Mind" pin map:**
 
@@ -155,11 +158,12 @@ Phase 0a-তে হাতে থাকা ESP32-S3 (ESP-A) দিয়ে দ�
 | 7 | I2S0 DOUT (TX) | MAX98357A DIN (একই I2S0 port: full duplex) |
 | 16 | AMP_SD | amp on/mute (high=on, low=mute) |
 | 17 / 18 | UART1 TX / RX → ESP-B-র link | 1 kΩ series resistor |
-| 8 / 9 | I2C SDA / SCL | optional DS3231 RTC (0x68); DVP camera হলে SCCB হিসেবেও চলবে |
+| 8 / 9 | I2C SDA / SCL | optional DS3231 RTC (0x68) only; DVP fallback dropped |
 | 1 | MIC_MUTE_SENSE | hardware DPDT mic-mute switch পড়বে (internal pull-up) |
 | 2 | B_RESET | open-drain output, ESP-B-র RST pin-এ |
-| 19 / 20 | USB D− / D+ | UVC camera সরাসরি বোর্ডের নিজস্ব `'USB'` Type-C port-এ (header 19/20-এ তার না)। **ESP-A-তে `USB-OTG` pad CLOSE**, `IN-OUT` OPEN, power `'COM'` port pigtail দিয়ে। Flash/log `'COM'` port দিয়ে |
-| 10–14, 21, 38–42, 47 | spare / DVP camera | USB camera G8-তে fail করলে DVP camera (OV2640/OV5640)-র 12 pin এই pool থেকে (GPIO14 `CAM_EN` fallback-এর জন্যও ফ্রি), SCCB 8/9-তে shared **[VERIFY]** |
+| 19 / 20 | USB D− / D+ | UVC camera (USB UVC only; DVP fallback dropped) সরাসরি বোর্ডের নিজস্ব `'USB'` Type-C port-এ (header 19/20-এ তার না)। **ESP-A-তে `USB-OTG` pad CLOSE**, `IN-OUT` OPEN, power `'COM'` port pigtail দিয়ে। Flash/log `'COM'` port দিয়ে। M6 deferred |
+| 10 | **LDR ADC node** | final bare LDR: `3.3V -> LDR -> GPIO10 -> 10kΩ -> GND`, top-front facing up; BH1750 dropped, no auto-brightness; existing BH1750 code removal later; **GPIO6 NOT free/LDR, GPIO16 stays `AMP_SD`** |
+| 11–14, 21, 38–42, 47 | spare | DVP fallback dropped, তাই আর reserved নয়; GPIO14 old `CAM_EN` define placeholder only |
 
 Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তার < 15 cm, GND-র সাথে twisted।
 
@@ -169,14 +173,14 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 - **Prototype battery-তে চলবে না — 5V 2A charger (bench)।** Native USB port camera-র জন্য ব্যবহৃত হলে ESP-A-কে তার UART/CP2102 port দিয়ে power দেবে। Amp-এর VIN 5V দিলে জোরে বাজবে।
 - **Battery gauge: INA226 monitor-ই primary gauge** (coulomb counting + resting-voltage correction), ESP-B-র I2C-তে **0x40**, ≤20 mΩ shunt (শান্ট battery + তারে)। Voltage-divider curve বা কোনো charger module-এর I2C-র উপর নির্ভর করা হবে না।
 - **Low-battery threshold (সব জায়গায় একটাই table):** ≤30% notice · ≤20% low-battery face + spoken notice · ≤12% অপ্রয়োজনীয় হাঁটা বন্ধ, dock চেনা থাকলে সেদিকে যাবে · ≤8% **বা** filtered loaded voltage <3.4V (১০ s) → safe shutdown sequence।
-- **Final charging (এই ধাপে বানানো হবে না, শুধু জেনে রাখো): IP2312 (5V USB-C বা Qi 5V dock — কখনো 9V PD নয়!)** → 1S 4000–5000 mAh cell (PCM ≥5A) + আলাদা 5V logic boost (≥2.5A) ও 5–6V servo boost (≥3A, `SERVO_EN` switch)। IP2312-তে power-path নেই, তাই dock mode-এ load ≤ ~1W রাখতে হবে। পুরো detail `Buno_Pin_Diagram.md`-এ। Power budget-এর সংখ্যাগুলো *(estimate)*, G5 gate-এ INA measurement দিয়ে যাচাই হবে।
+- **Final charging (এই ধাপে বানানো হবে না, শুধু জেনে রাখো):** coil/skateboard dock normal charging; USB-C backup/fast; exact Qi module unconfirmed (plain 5W final নয়)। **IP2312 (5V input — কখনো 9V PD নয়!)** → 1S 4000–5000 mAh cell (PCM ≥5A) + আলাদা 5V logic boost (≥2.5A) ও 5–6V servo boost (≥3A, `SERVO_EN` switch)। IP2312-তে power-path নেই, তাই dock mode-এ load ≤ ~1W রাখতে হবে। **Capacitors mandatory:** bulk + decoupling on both ESP rails, servo rail, and amp। Final body: EMO exact size achieved (depth `64.81 mm`, height `65.6 mm`, width `72 mm`); final stacked custom PCB (DevKits will not fit), main PCB target `64×57 mm`, max `65×58 mm`, corners `R>=4 mm`। পুরো detail `Buno_Pin_Diagram.md`-এ। Power budget-এর সংখ্যাগুলো *(estimate)*, G5 gate-এ INA measurement দিয়ে যাচাই হবে।
 - **BMP280 (ESP-B I2C 0x76):** temp+pressure (humidity নেই)। sleep/forced mode-এ default; on-demand `ENV_REQ`-এ wake করে one-shot measurement নিয়ে sleep-এ ফেরে। বন্ধ body-তে heat/self-heating bias হবে, vent ও thermally isolated mount রাখবে; reference thermometer দিয়ে offset calibrate করবে এবং ±1–2 °C comfort indication হিসেবে দেখাবে *(estimate)*।
 
 ## ৪. Software — কী দিয়ে বানাবে
 
 ### ৪.১ Stack
 - **Framework:** দুটো বোর্ডেই **ESP-IDF v6.x (`release/v6.1`)** (`78/xiaozhi-esp32` ≥ 6.0.1 চায়)। ESP-A = XiaoZhi fork (`buno-mind` + `main/buno/`); ESP-B = নিজস্ব ESP-IDF project (`buno-body`)।
-- **Display (ESP-B):** `esp_lcd` (ST7789 240×240, SPI, DMA) + নিজস্ব clean-room procedural renderer (৩০ fps, dirty-rect; কোনো GPL code কপি নয়)।
+- **Display (ESP-B):** `esp_lcd` (current bench ST7789 240×240; final bare 2.01" 240×296 ST7789P3 landscape — migration later, FPC details `[VERIFY]`, SPI, DMA) + নিজস্ব clean-room procedural renderer (৩০ fps, dirty-rect; কোনো GPL code কপি নয়)।
 - **Audio (ESP-A):** ESP-IDF I2S driver — I2S0 full-duplex (RX mic + TX amp), I2S1 slave RX।
 - **Python শুধু host tool-এ:** `tools/laptop_mind.py`, `tools/fake_body.py`, protocol generator। Firmware সব C/C++।
 - **Storage:** NVS (settings) + LittleFS (clip/sound file); ESP-A-তে optional SD module (photo/phrase bank)। Dual OTA partition দুটো বোর্ডেই।
@@ -186,7 +190,7 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 - **ESP-A (প্রস্তাব, G4 measurement দিয়ে ঠিক হবে):** AFE/wake-word, Wi-Fi/TLS/cloud, Opus encode/decode, playback, camera/face, mood engine, portal, link — কোনটা কোন core-এ যাবে সেটা G4-এর CPU/PSRAM headroom মেপে ঠিক করা হবে।
 
 ### ৪.৩ State Machine
-- **ESP-B reflex/idle FSM:** idle animation (blink ২–৬ s random, saccade, breathing), reflex reaction, sleep sequence, আর safe state (ESP-A ১.৫ সেকেন্ড নীরব হলে servo relax, confused/sleepy face, reflex চালু থাকবে) — ESP-A ছাড়াই চলবে।
+- **ESP-B reflex/idle FSM:** idle animation (blink ২–৬ s random, saccade, breathing), reflex reaction, sleep sequence, আর safe state (ESP-A ১.৫ সেকেন্ড নীরব হলে servo relax, confused/sleepy face, reflex চালু থাকবে) — ESP-A ছাড়াই চলবে। Final light behaviour (later code task): sudden light/dark → scared/startled + small sound + limb movement; prolonged dark → yawn, sleepy slow-blink, gradual sleep; idle 10–15 min → display/some sensors off; wake by `"Buno"` or top touch even in dark; soft sleep, not deep sleep (bare LDR on ESP-A GPIO10, no auto-brightness; BH1750 dropped, existing code removal later)।
 - **ESP-A mood engine:** valence, arousal, energy, social, curiosity (0–1) — ধীরে decay হয়, time-of-day effect থাকে, প্রতি মানুষের familiarity থাকে। Input: ESP-B-র event, wake/speech, face দেখা/চেনা, idle time, cloud reply-র emotion tag। Output: `EXPR_SET`, `CLIP_PLAY`, `GAZE_SET`, `MOVE`, sound। Cloud emotion tag mood-কে nudge করে, সরাসরি মুখ control করে না।
 
 ### ৪.৪ Protocol — প্রথম দিন থেকেই Final Protocol
@@ -221,7 +225,7 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 | 0x41 | EVT_MOTION | B→A | lifted / shake n / upside-down / fall / set-down | event |
 | 0x42 | EVT_EDGE | B→A | sensor mask | event |
 | 0x43 | EVT_OBSTACLE | B→A | distance mm | on change |
-| 0x45 | LIGHT | B→A | lux | 1 Hz |
+| 0x45 | LIGHT | B→A | lux (current legacy BH1750; final LDR is on ESP-A GPIO10 — protocol/behaviour change later) | 1 Hz |
 | 0x46 | POWER | B→A | vbat mV, current mA, SoC %, flags (charging, dock), temp | 1 Hz |
 | 0x47 | POWER_WARN / SHUTTING_DOWN | both | level / reason | event |
 | 0x48 | STATE_SYNC | A→B | full desired state | on mismatch |
@@ -243,16 +247,17 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 ### ৫.২ ডিসপ্লে এক্সপ্রেশন (৫৪০ preset) — ESP-B
 - **ভুল ধারণা ভাঙা:** ৫০০+ ছবি জমিয়ে রাখা যাবে না — Flash-এ ধরবে না। EMO-ও ছবি জমায় না।
 - **সঠিক পদ্ধতি — Procedural animation:** চোখের আকার, পলক, মুখের আকার, মাথার কাত, শব্দ, timing — এই কয়টা parameter মিলিয়ে expression বানানো। **৩৬ base × ৩ intensity × ৫ modifier = ৫৪০ preset**, সাথে gaze/blink/breathing layer আর ~১৫০টা হাতে বানানো animation clip (JSON timeline, ESP-B play করবে)।
-- **কীভাবে:** `esp_lcd` ST7789 + নিজস্ব clean-room vector চোখ/মুখ renderer — rounded rect, arc, line দিয়ে, 240×240 sprite, DMA-তে push, 30 fps target, dirty-rectangle update।
+- **কীভাবে:** `esp_lcd` ST7789 + নিজস্ব clean-room vector চোখ/মুখ renderer — rounded rect, arc, line দিয়ে, sprite (current bench 240×240; final landscape 240×296 bare 2.01" ST7789P3), DMA-তে push, 30 fps target, dirty-rectangle update।
 - **Done:** ৩৬ base expression-এর সবগুলো চোখে দেখা যায়, ≥২৫ fps average, ৫৪০ preset addressable।
 
 ### ৫.৩ ইমোশনাল সাউন্ড — ESP-A বাজাবে
 - Expression-এর সাথে ছোট beep/chirp (৩০–৬০টা, code-এ synthesize করা) — MAX98357A + speaker-এ, ESP-A থেকে। ESP-B reflex-এ `SOUND_REQ` পাঠাবে। Low-battery warning ESP-B-র display-এ দেখাবে। Volume cap ~৭০%।
 
-### ৫.৪ ওয়েক-ওয়ার্ড "Buno" (ESP-A, staged — ready-made model নেই)
-- **ধাপ ১:** Touch-to-talk (`EVT_TOUCH`) বা development-এর সময় existing built-in ESP-SR wake word।
-- **ধাপ ২:** Custom "Buno" **[VERIFY]** — option: (a) ESP-SR WakeNet custom word Espressif-এর process দিয়ে (availability/cost যাচাই করতে হবে), (b) নিজের keyword-spotting model (Edge Impulse/TFLite Micro) synthetic + আসল recording দিয়ে train করা। Custom wake-word availability একটা **open risk**।
-- **Gate (custom word এলে):** শান্ত ঘরে ১ m-এ ≥৯০% শনাক্ত, false accept ≤১/hour — না হলে touch-to-talk-এই থাকবে।
+### ৫.৪ ওয়েক-ওয়ার্ড "Buno" (ESP-A — implemented 2026-12-30)
+- **Implemented:** board `buno-mind` defaults to a single English MultiNet phrase `"buno"` (display `"Buno"`, language `"en"`, threshold `20` / 0.2) with `mn6_en`; firmware logs selected/fallback model and every detection score. Also added `self.buno.set_emotion` MCP tool. Source commits `eb4c8c8e`, `ea0ca1d9`, recorded in `977740e4`; CI-green.
+- **Fallback:** built-in WakeNet `"Hi ESP"` remains via `--wake-word hiesp` (or `disabled`); touch-to-talk (`EVT_TOUCH`) also remains.
+- **Hardware test pending:** physical INMP441 mics/speaker had not arrived; verify `"buno"` wakes reliably and tune threshold/score from serial logs. Target still ≥৯০% (১ m, শান্ত ঘর), false accept ≤১/hour.
+- **No current-plan wording** of custom `[VERIFY]`/Hey/Hello Buno remains; those are superseded.
 
 ### ৫.৫ হাইব্রিড AI — ESP-A
 - **অফলাইন:** reflex (ESP-B), touch, phrase bank, face recognition, clock/alarm (optional DS3231), fixed জোকস — internet ছাড়াই।
@@ -272,10 +277,10 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 
 ### ৫.৯ মোশন ও ঝাঁকুনি (MPU6050) — ESP-B
 - Accelerometer-এর মান 2g-র বেশি হলে ঝাঁকুনি ধরা হবে। হাতে তুললে = কৌতূহলী চোখ, উল্টো করলে = মাথা ঘোরা expression + "আমাকে নামাও!" শব্দ (`SOUND_REQ`), ঝাঁকালে = বিরক্ত। Free-fall-এ servo off, `SERVO_EN` low — ESP-A-কে জানানোর আগেই।
-- MPU6050-র I2C address 0x68 — ESP-B bus-এ ToF 0x29, BH1750 0x23, BMP280 0x76, INA226 0x40 — আলাদা address, conflict নেই।
+- MPU6050-র I2C address 0x68 — ESP-B bus-এ ToF 0x29, BMP280 0x76, INA226 0x40 — আলাদা address, conflict নেই। BH1750 0x23 dropped (current firmware legacy only)।
 
 ### ৫.১০ দুই মাইক্রোফোন — left/right DOA — ESP-A
-- দুইটি INMP441 headphone-এর বাম/ডান circle-এ। GPIO6/I2S0 left stream mono হিসেবে wake-word/ASR-এ যাবে; GPIO15/I2S1 slave right stream-এর সাথে normalized cross-correlation করে left/right direction নির্ণয় হবে। ESP-A দিক বদলালে `GAZE_SET` পাঠায়; DOA link message হিসেবে যায় না।
+- **Final:** exactly two INMP441 headphone-এর বাম/ডান circle-এ। GPIO6/I2S0 left stream mono হিসেবে wake-word/ASR-এ যাবে; GPIO15/I2S1 slave right stream-এর সাথে normalized cross-correlation করে left/right direction নির্ণয় হবে। **GPIO6 NOT free and NOT LDR; GPIO16 stays `AMP_SD`; 4-mic design dropped.** ESP-A দিক বদলালে `GAZE_SET` পাঠায়; DOA link message হিসেবে যায় না।
 - দুই mic থেকে শুধু left/right classification; 360° bearing বা ±30° accuracy দাবি নয়। Synthetic stereo host test হবে; real capture alignment, confidence threshold ও acoustic accuracy G1 hardware test pending।
 - **Echo/barge-in v1 half-duplex:** Buno কথা বলার সময় mic uplink pause থাকবে; মাথায় touch করলে speech interrupt হবে। Speaker reference দিয়ে AEC (ESP-SR) v2 experiment **[VERIFY multi-mic support]**।
 - Speaker থেকে mic দূরে রাখবে, volume ৬০–৭০%-এর বেশি না।
@@ -290,11 +295,11 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 - ESP-A-র I2C-তে optional DS3231 RTC থাকলে offline-এও অ্যালার্ম চলবে।
 
 ### ৫.১৩ অটো Idle ও পাওয়ার স্ট্যাটাস — ESP-B + ESP-A policy
-- ২ মিনিট কথা না হলে: চোখ পিটপিট, হাই তোলা; ১০ মিনিটে: ঘুম (display dim, চোখ বন্ধ)। ডাকলে/ঝাঁকালে জেগে উঠবে। ESP-A না থাকলেও ESP-B নিজে এই idle চালাবে।
+- Final light/sleep behaviour (later code task; bare LDR on ESP-A GPIO10, BH1750 dropped, no auto-brightness): sudden light/dark → scared/startled expression + small sound + limb movement; prolonged dark → yawn, sleepy slow-blink, gradual sleep; idle 10–15 min → display/some sensors off; wake by `"Buno"` or top touch even in dark; **soft sleep, not deep sleep**। ESP-A না থাকলেও ESP-B নিজে idle/sleep animation চালাবে।
 - **Threshold একটাই table:** ≤30% notice · ≤20% low-battery face + spoken notice · ≤12% অপ্রয়োজনীয় হাঁটা বন্ধ, dock চেনা থাকলে সেদিকে যাবে · ≤8% বা filtered loaded voltage <3.4V (১০ s) → safe shutdown। Prototype charger-এ চলবে বলে low-battery আচরণ display-তে simulated দেখানো যাবে; আসল battery logic Phase 5-এ।
 
-### ৫.১৪ স্মার্ট হোম (IoT) — ESP-A
-- Voice-এ "লাইট জ্বালাও / ফ্যান বন্ধ করো" → ESP-A থেকে MQTT/Home Assistant-এ পাঠাবে। শুরুতে একটা smart plug/bulb দিয়ে টেস্ট করবে, পুরো বাড়ি একসাথে না।
+### ৫.১৪ স্মার্ট হোম (IoT) — ESP-A (wanted later; route unchosen)
+- Smart home পরে চাওয়া হয়েছে; route এখনো ঠিক হয়নি (Home Assistant proposed)। Voice-এ "লাইট জ্বালাও / ফ্যান বন্ধ করো" → ESP-A থেকে MQTT/Home Assistant-এ পাঠাবে (route decide হলে)। শুরুতে একটা smart plug/bulb দিয়ে টেস্ট করবে, পুরো বাড়ি একসাথে না।
 - Wi-Fi না থাকলে "স্মার্ট হোম পাচ্ছি না" বলবে, hang করবে না।
 
 ### ৫.১৫ OTA ও লোকাল স্টোরেজ — ESP-A HTTPS, ESP-B ESP-A হয়ে
@@ -317,18 +322,18 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 | 8 | **কথোপকথনের স্মৃতি** | নাম, পছন্দ, আগের কথা ESP-A-র NVS/LittleFS-এ মনে রাখবে (শেষ ~৬ turn + ছোট profile) | ESP-A |
 | 9 | **নাইট মোড / ঘুমের সময়সূচি** | রাতে display dim, শব্দ কম, সকালে জাগবে | ESP-A policy + ESP-B |
 | 10 | **রুমের তাপমাত্রা-চাপ** | BMP280 ESP-B I2C 0x76-এ (temp+pressure); forced/sleep mode, ESP-A-র `ENV_REQ`-এ reading | ESP-B |
-| 11 | **অটো-ব্রাইটনেস** | **BH1750 light sensor ESP-B-তে** — আলো কমলে display dim, বেশি হলে bright; `LIGHT` ESP-A-কে যাবে | ESP-B |
+| 11 | **Light reaction (final; later code task)** | **BH1750 dropped; bare LDR ESP-A GPIO10 (no auto-brightness)** — sudden light/dark → scared/startled + small sound + limb movement; prolonged dark → yawn, sleepy slow-blink, gradual sleep; idle 10–15 min → display/some sensors off; wake by `"Buno"` or top touch even in dark; soft sleep, not deep sleep। Existing BH1750/auto-brightness code removal pending | ESP-A (LDR) + ESP-B display/limbs |
 | 12 | **ওয়েব পোর্টাল self-check** | ফোন থেকে status page — Wi-Fi, memory, শেষ error দেখা যাবে | ESP-A |
 
 ---
 
 ## ৭. বডি ডিজাইন (Prototype)
 
-- **আকার:** টেবিলে বসার মতো ছোট বাক্স/মাথা — display সামনে, mic চারদিকে ছোট ছিদ্র, speaker নিচে/পেছনে sealed back-volume-এ, BMP280-এর জন্য ছোট vent ও thermal isolation, camera window আর shutter-এর জায়গা।
-- **দুটো DevKit-এর জায়গা:** ESP-A আর ESP-B দুটোই বডিতে বসবে; DevKit-এর PCB antenna battery/metal/Qi coil থেকে দূরে রাখবে।
+- **আকার:** টেবিলে বসার মতো ছোট বাক্স/মাথা — display সামনে, mic চারদিকে ছোট ছিদ্র, speaker নিচে/পেছনে sealed back-volume-এ, BMP280-এর জন্য ছোট vent ও thermal isolation, camera window আর shutter-এর জায়গা। **Final EMO exact size achieved: depth `64.81 mm`, height `65.6 mm`, body width `72 mm`.**
+- **দুটো DevKit-এর জায়গা (prototype only):** prototype-এ ESP-A আর ESP-B DevKit বসবে; **final-এ DevKits fit হবে না — stacked custom PCB লাগবে**: main PCB target `64×57 mm`, max `65×58 mm`, corners `R>=4 mm`। DevKit-এর PCB antenna battery/metal/Qi coil থেকে দূরে রাখবে। **Capacitors mandatory:** bulk + decoupling on both ESP rails, servo rail, and amp (brownout prevention)।
 - **Touch:** মাথার উপরে ভেতরে TTP223, বাইরে sticker দিয়ে চিহ্ন।
 - **Metal বডি না:** metal/metallic paint touch-কে ব্লক করে, Wi-Fi signal-ও কমায়। সাদা প্লাস্টিক/PLA ১–২ mm সবচেয়ে ভালো।
-- **Display:** **1.54" সব জায়গায়** — prototype-এও 1.54"-ই কিনবে (৳495), 1.3" শুধু stock-এ না থাকলে fallback।
+- **Display:** **bench 240×240 module prototype only** (৳495-ish 1.54" module); **final bare 2.01" 240×296 ST7789P3 landscape behind black acrylic, 15-pin FPC, no PCB** (FPC tail/stiffener/contact side/pin-1/connector-vs-solder `[VERIFY]`); JD9853 photo reference only, not our driver।
 - **Rough body আগেই:** শুরুতেই rough 3D-print / কার্ডবোর্ড body বানিয়ে সব component (দুটো DevKit, battery, Qi coil, servo, camera) বসিয়ে দেখবে — EMO সাইজে টাইট হবে। Volume constraint না, mass আর center of mass-ই constraint।
 
 ---
@@ -344,7 +349,7 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 **Phase 1 — ESP-B body (৪–৬ সপ্তাহ):**
 ৫. **Display একা:** ST7789-এ "Hello Buno" + চোখ আঁকা।
 ৬. **Expression engine + clip player:** ৩৬ base expression, ≥২৫ fps, ৫৪০ preset addressable।
-৭. **Touch + IMU + ToF + Light + BMP280 + INA226:** প্রতিটা sensor আলাদা টেস্ট, তারপর একসাথে।
+৭. **Touch + IMU + ToF + LDR + BMP280 + INA226:** প্রতিটা sensor আলাদা টেস্ট, তারপর একসাথে। Final light sensor bare LDR on ESP-A GPIO10 (BH1750 dropped; current firmware still reads legacy BH1750 until later code task)।
 ৮. **Protocol + laptop script:** `tools/laptop_mind.py` দিয়ে `EXPR_SET`/`GAZE_SET` পাঠানো, event নেওয়া, heartbeat দেখা।
 ৯. **Reflex FSM + heartbeat/safe state + ESP-B idle autonomy:** heartbeat miss-এ ১.৫ সেকেন্ডে safe state; ESP-A না থাকলেও মুখ জীবন্ত থাকে।
 ১০. **আসল ESP-A-র সাথে link:** lip-sync test (`MOUTH_LEVEL`) + G2 gate।
@@ -377,8 +382,8 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 
 - **সব software C/C++:** portal, alarm, memory, game — সব ESP-IDF C/C++-এ লিখতে হবে, Python-এর সুবিধা নেই (Python শুধু host tool-এ)।
 - **ESP-A overload:** wake-word + Wi-Fi + camera + audio একসাথে ESP-A-তে unproven — G4 gate না পাস করলে fps কমানো / on-demand recognition fallback নিতে হবে।
-- **Custom "Buno" wake-word:** ESP32-S3-তে availability open risk **[VERIFY]** — touch-to-talk আর existing wake word interim।
-- **Camera:** UVC camera full-speed compatible নাও হতে পারে, 120° lens-এ দূরে মুখ ছোট (estimate: ~85 px @30 cm, ~50 px @50 cm, ~25 px @1 m, 480 px width-এ) — G8 আর DVP fallback ঠিক করা আছে। On-device face recognition-এর quality Linux-ভিত্তিক পদ্ধতির চেয়ে কম, দূরত্বে সীমাবদ্ধ।
+- **Single-phrase `"buno"` MultiNet wake-word:** implemented 2026-12-30 + CI-green, but physical acoustic accuracy/threshold tuning still pending because mics/speaker had not arrived; `"Hi ESP"` fallback ও touch-to-talk আছে।
+- **Camera:** UVC camera full-speed compatible নাও হতে পারে, 120° lens-এ দূরে মুখ ছোট (estimate: ~85 px @30 cm, ~50 px @50 cm, ~25 px @1 m, 480 px width-এ) — USB UVC only; **DVP fallback dropped (pin-এ আঁটে না)**; M6 deferred, G8 pending। On-device face recognition-এর quality Linux-ভিত্তিক পদ্ধতির চেয়ে কম, দূরত্বে সীমাবদ্ধ।
 - **বাংলা TTS-এর মান:** cloud TTS-এর বাংলা সবসময় নিখুঁত না — ছোট বাক্য ভালো শোনায়, লম্বা বাক্য ভেঙে বলবে। Azure bn-BD / Google-Gemini Bengali availability, accent, quota, price **[VERIFY]**।
 - **Gemini quota:** free API-তে দৈনিক limit আছে — বেশি প্রশ্ন করলে থেমে যাবে, offline phrase bank তখন কাজ করবে। API key কখনো code/log-এ দেবে না।
 - **Mic feedback:** speaker জোরে বাজলে mic নিজের শব্দ ধরবে — দূরত্ব + volume ৬০–৭০% + half-duplex v1 (§৫.১০)।
@@ -386,7 +391,9 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 - **দুই বোর্ড desync / একটা crash:** সাতটা sync নিয়ম, heartbeat, reset line, G2 দিয়ে সামলানো হবে। ESP-B-র OTA ESP-A হয়ে fail করলে dual slot + rollback।
 - **Pin plan bench-test হয়নি:** কাগজের plan — wiring-এর আগে বোর্ডের ছাপা pinout মিলিয়ে নেবে।
 - **Clone MPU6050:** shake-এর জন্য ঠিক, নির্ভুল angle-এর জন্য original লাগতে পারে।
-- **DevKit deep-sleep current:** DevKit board deep sleep-এও milliamp টানে (LDO, USB bridge, LED) — পরে main-rail load switch বা custom PCB লাগতে পারে **[VERIFY]**।
+- **DevKit deep-sleep current/fit:** DevKit board deep sleep-এও milliamp টানে (LDO, USB bridge, LED); final-এ DevKits fit হবে না — stacked custom PCB (target 64×57 mm, max 65×58 mm, R>=4 mm) ও mandatory bulk+decoupling caps লাগবে। Sleep final-এ soft sleep, not deep sleep (idle 10–15 min-এ display/some sensors off; `"Buno"`/top touch wake even in dark)।
+
+> **Charging / PCB / voice note (2026-12-31):** coil/skateboard dock is normal charging, USB-C backup/fast; exact Qi module unconfirmed (not plain 5W final); IP2312 never 9V PD. Final stacked custom PCB with mandatory caps. Voice uses only the four locked references (`docs/voice_samples/reference/`); `clone_test/` rejected Dec 27, approval withheld; EdgeTTS Bengali blocked (service/IP route).
 
 ---
 
@@ -394,9 +401,9 @@ Cross-wiring: A.TX(17) → B.RX(18), A.RX(18) ← B.TX(17), common GND, তা�
 
 Phase 0a + Phase 1 শেষ হলে তবেই Phase 2 (Mind — ESP-A) শুরু হবে। Checklist:
 
-- G1, G2, G3 gate পাস; G8 camera সিদ্ধান্ত নেওয়া হয়েছে।
-- G2 আসল ESP-A + ESP-B দিয়ে পাস (শুধু laptop script দিয়ে না)।
-- Wake-word plan ঠিক করা: touch-to-talk fallback ready, custom "Buno"-র পথ (ESP-SR custom বনাম নিজের KWS) বেছে নেওয়া বা **[VERIFY]** হিসেবে খোলা রাখা।
-- ESP-B-র ২ ঘণ্টা soak পাস, free heap stable।
+- G1, G2, G3 gate পাস; G8 camera সিদ্ধান্ত: USB UVC only, DVP fallback dropped, M6 deferred.
+- G2 আসল ESP-A + ESP-B দিয়ে পাস (শুধু laptop script দিয়ে না)। Mahadi-র Dec 27 informal hardware checks (A↔B communication, display/animation long run, no ESP restart, server communication) formal gate/soak নয়।
+- Wake-word: single `"buno"` MultiNet (`mn6_en`, threshold 20) implemented; `"Hi ESP"` fallback ও touch-to-talk ready; physical acoustic verification/tuning pending.
+- ESP-B-র ২ ঘণ্টা soak পাস, free heap stable। Voice approval এখনো withheld; `clone_test/` rejected Dec 27; শুধু four locked reference files।
 
 তারপর Phase 2-তে ESP-A-র পুরো firmware (voice, mood engine, portal, skill, OTA), Phase 3-তে vision — বিস্তারিত Final plan-এর §১৩ roadmap-এ (`buno-final-goal-plan.md`)।
