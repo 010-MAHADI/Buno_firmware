@@ -30,6 +30,7 @@ All notable changes to the Buno project are documented in this file.
 
 ### Verification
 - Local: `python -X utf8 tools/gen_protocol.py --check` OK; `python -X utf8 -m unittest discover -s tools/tests` 87 tests OK (15 Windows App Control skips for compiled C/C++ harnesses; CI Linux executes them); `python -X utf8 tools/laptop_mind.py --self-test` 13 frames OK; `python -X utf8 tools/fake_body.py --self-test` OK; `git diff --check` clean.
+- CI: GitHub Actions run `53256636605` for commit `2bfb51c6` passed `Host Tests, Protocol Sync & Secret Scan`, `Build ESP-A (buno-mind)`, and `Build ESP-B (buno-body)`; artifacts `buno-mind-firmware` ID `18449920041`, `buno-body-firmware` ID `18448903302`.
 
 ## [Unreleased] — Final Documentation Sync (2026-12-31, documentation-only)
 
