@@ -26,6 +26,8 @@ static esp_lcd_panel_handle_t s_panel = NULL;
 static uint16_t *s_fb = NULL;
 static uint16_t *s_dma_strip = NULL;
 static bool s_ready = false;
+static bool s_power_on = true;
+static uint8_t s_brightness_pct = 80;
 static buno_face_t s_face;
 
 static inline uint16_t rgb565_native(uint8_t r, uint8_t g, uint8_t b) {
@@ -96,13 +98,35 @@ static void init_backlight_pwm(void) {
     ESP_ERROR_CHECK(ledc_channel_config(&ch_cfg));
 }
 
-void buno_display_set_brightness(uint8_t pct) {
+static void apply_backlight_duty(uint8_t pct) {
     if (pct > 100) {
         pct = 100;
     }
     uint32_t duty = (1023u * pct) / 100u;
     ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);
+}
+
+void buno_display_set_brightness(uint8_t pct) {
+    if (pct > 100) {
+        pct = 100;
+    }
+    s_brightness_pct = pct;
+    if (s_power_on) {
+        apply_backlight_duty(pct);
+    }
+}
+
+void buno_display_set_power(bool on) {
+    if (s_power_on == on) {
+        return;
+    }
+    s_power_on = on;
+    apply_backlight_duty(on ? s_brightness_pct : 0);
+}
+
+bool buno_display_is_powered(void) {
+    return s_power_on;
 }
 
 void buno_display_init(void) {

@@ -31,6 +31,10 @@ enums:
     OFF: 0
     RELAX: 1
     ON: 2
+  # Soft sleep is owned by ESP-A (display/sensor sleep); touch and wake word stay live.
+  sleep_mode:
+    AWAKE: 0
+    SOFT_SLEEP: 1
   motion_state:
     IDLE: 0
     WALKING: 1
@@ -94,6 +98,8 @@ enums:
     BACKWARD: 2
     LEFT: 3
     RIGHT: 4
+    # Small safe startle limb twitch; walking gaits are M9.
+    TWITCH: 5
   # M4 mapped procedural expressions (36 bases x 3 intensities x 5 modifiers = 540).
   # IDs are append-only; M2 bases 0..20 stay stable.
   expr_base:
@@ -306,8 +312,6 @@ messages:
     name: BRIGHTNESS
     dir: a_to_b
     fields:
-      - name: auto_mode
-        type: u8
       - name: value
         type: u8
 
@@ -384,13 +388,6 @@ messages:
       - name: distance_mm
         type: u16
 
-  - id: 0x45
-    name: LIGHT
-    dir: b_to_a
-    fields:
-      - name: lux
-        type: u16
-
   - id: 0x46
     name: POWER
     dir: b_to_a
@@ -429,13 +426,13 @@ messages:
         type: i8
       - name: gaze_y
         type: i8
-      - name: brightness_mode
-        type: u8
       - name: brightness_val
         type: u8
       - name: speaking
         type: u8
       - name: servo_power
+        type: u8
+      - name: sleep_mode
         type: u8
 
   - id: 0x49
@@ -456,6 +453,13 @@ messages:
       - name: pressure_pa
         type: u32
       - name: ok
+        type: u8
+
+  - id: 0x4B
+    name: SLEEP_CMD
+    dir: a_to_b
+    fields:
+      - name: mode
         type: u8
 
   - id: 0x50

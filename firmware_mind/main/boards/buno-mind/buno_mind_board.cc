@@ -7,6 +7,7 @@
 #include "portal_settings.h"
 #include "buno/board_guard.h"
 #include "buno/buno_audio_codec.h"
+#include "buno/light_monitor.h"
 #include "buno/link.h"
 #include "buno/link_display.h"
 #include "buno/protocol_gen.h"
@@ -68,6 +69,7 @@ private:
                 EnterWifiConfigMode();
                 return;
             }
+            buno::LightMonitor::GetInstance().NotifyActivity();
             app.ToggleChatState();
         });
     }
@@ -136,6 +138,7 @@ public:
         InitializeButtons();
         buno::Provider::GetInstance().ApplyOnBoot();
         buno::Link::GetInstance().Start(0, 6, 0);
+        buno::LightMonitor::GetInstance().Start();
         buno::Link::GetInstance().RegisterMcpTools();
         buno::Provider::GetInstance().RegisterMcpTools();
     }

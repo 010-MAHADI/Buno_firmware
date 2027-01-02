@@ -40,9 +40,6 @@ bool buno_bmp280_compensate(const buno_bmp280_calib_t *calib,
 /* MPU6050 +/-2g accel raw LSB -> milli-g (16384 LSB/g). */
 int32_t buno_mpu6050_raw_to_mg(int16_t raw);
 
-/* BH1750 H-resolution raw count -> integer lux (raw / 1.2). */
-uint32_t buno_bh1750_raw_to_lux(uint16_t raw);
-
 #ifdef __cplusplus
 }
 #endif

@@ -514,19 +514,6 @@ static void test_shake_annoyed_then_angry(void) {
           s.out.expr_intensity == 3);
 }
 
-static void test_auto_brightness(void) {
-    CHECK(buno_reflex_auto_brightness(0) == 25);
-    CHECK(buno_reflex_auto_brightness(19) == 25);
-    CHECK(buno_reflex_auto_brightness(20) == 40);
-    CHECK(buno_reflex_auto_brightness(99) == 40);
-    CHECK(buno_reflex_auto_brightness(100) == 60);
-    CHECK(buno_reflex_auto_brightness(299) == 60);
-    CHECK(buno_reflex_auto_brightness(300) == 80);
-    CHECK(buno_reflex_auto_brightness(799) == 80);
-    CHECK(buno_reflex_auto_brightness(800) == 100);
-    CHECK(buno_reflex_auto_brightness(50000) == 100);
-}
-
 int main(void) {
     test_touch_tap_and_override_expiry();
     test_touch_long_and_sustained_love();
@@ -537,7 +524,6 @@ int main(void) {
     test_edge_detect_within_20ms();
     test_obstacle_trigger_and_hysteresis();
     test_shake_annoyed_then_angry();
-    test_auto_brightness();
     return fails ? 1 : 0;
 }
 """

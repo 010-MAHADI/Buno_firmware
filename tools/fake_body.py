@@ -17,10 +17,12 @@ from buno_protocol import (
     ExprModifier,
     Frame,
     MotionEvent,
+    MoveCmd,
     MsgId,
     PROTO_VERSION_MAJOR,
     PROTO_VERSION_MINOR,
     Role,
+    SleepMode,
     SoundId,
     ServoPowerMode,
     TouchKind,
@@ -96,10 +98,6 @@ def build_evt_obstacle(seq: int, distance_mm: int, reliable: bool = True) -> byt
                  pack_payload(MsgId.EVT_OBSTACLE, distance_mm & 0xFFFF)).encode()
 
 
-def build_light(seq: int, lux: int) -> bytes:
-    return Frame(MsgId.LIGHT, 0, seq, pack_payload(MsgId.LIGHT, lux & 0xFFFF)).encode()
-
-
 def build_env_data(seq: int, temp_c_x100: int = 2650, pressure_pa: int = 101325,
                    ok: int = 1, humidity_x100: int = 0xFFFF) -> bytes:
     return Frame(
@@ -129,11 +127,13 @@ class BodySim:
             "expr_modifier": ExprModifier.NONE,
             "gaze_x": 0,
             "gaze_y": 0,
-            "brightness_mode": 0,
             "brightness_val": 80,
             "speaking": 0,
             "servo_power": ServoPowerMode.OFF,
+            "sleep_mode": SleepMode.AWAKE,
         }
+        self.last_move_cmd: int | None = None
+        self.move_count = 0
         self.mouth_level = 0
         self.mouth_ts_ms = 0
         self.mouth_rx_ms = 0
@@ -210,7 +210,6 @@ class BodySim:
             self.state["gaze_x"] = _clamp(fields["x"], -10, 10)
             self.state["gaze_y"] = _clamp(fields["y"], -10, 10)
         elif msg == MsgId.BRIGHTNESS:
-            self.state["brightness_mode"] = 1 if fields["auto_mode"] else 0
             self.state["brightness_val"] = _clamp(fields["value"], 0, 100)
         elif msg == MsgId.SPEAKING_STATE:
             if fields["speaking"] > 1:
@@ -234,7 +233,6 @@ class BodySim:
                 self.rejected += 1
             self.state["gaze_x"] = _clamp(fields["gaze_x"], -10, 10)
             self.state["gaze_y"] = _clamp(fields["gaze_y"], -10, 10)
-            self.state["brightness_mode"] = 1 if fields["brightness_mode"] else 0
             self.state["brightness_val"] = _clamp(fields["brightness_val"], 0, 100)
             speaking = 1 if fields["speaking"] else 0
             if self.state["speaking"] != speaking:
@@ -242,6 +240,19 @@ class BodySim:
             self.state["speaking"] = speaking
             if fields["servo_power"] < ServoPowerMode.COUNT:
                 self.state["servo_power"] = fields["servo_power"]
+            if fields["sleep_mode"] < SleepMode.COUNT:
+                self.state["sleep_mode"] = fields["sleep_mode"]
+        elif msg == MsgId.SLEEP_CMD:
+            if fields["mode"] >= SleepMode.COUNT:
+                self.rejected += 1
+                return False
+            self.state["sleep_mode"] = fields["mode"]
+        elif msg == MsgId.MOVE:
+            if fields["cmd"] >= MoveCmd.COUNT:
+                self.rejected += 1
+                return False
+            self.last_move_cmd = fields["cmd"]
+            self.move_count += 1
         elif msg == MsgId.CLIP_PLAY:
             sound_id = _CLIP_SOUND_IDS.get(fields["clip_id"])
             if (
@@ -375,8 +386,16 @@ def main() -> int:
         assert sim.state["expr_base"] == ExprBase.HAPPY
         assert feed(MsgId.GAZE_SET, 50, -50, 50)
         assert sim.state["gaze_x"] == 10 and sim.state["gaze_y"] == -10
-        assert feed(MsgId.BRIGHTNESS, 0, 150)
+        assert feed(MsgId.BRIGHTNESS, 150)
         assert sim.state["brightness_val"] == 100
+        assert feed(MsgId.SLEEP_CMD, SleepMode.SOFT_SLEEP)
+        assert sim.state["sleep_mode"] == SleepMode.SOFT_SLEEP
+        assert not feed(MsgId.SLEEP_CMD, SleepMode.COUNT)
+        assert feed(MsgId.SLEEP_CMD, SleepMode.AWAKE)
+        assert sim.state["sleep_mode"] == SleepMode.AWAKE
+        assert feed(MsgId.MOVE, MoveCmd.TWITCH, 2, 1)
+        assert sim.last_move_cmd == MoveCmd.TWITCH and sim.move_count == 1
+        assert not feed(MsgId.MOVE, MoveCmd.COUNT, 0, 0)
         assert feed(MsgId.SPEAKING_STATE, 1)
         feed.now_ms = 1000
         assert feed(MsgId.MOUTH_LEVEL, 42, 1000)
@@ -416,7 +435,6 @@ def main() -> int:
             (build_evt_motion(21, MotionEvent.FREE_FALL, 0), MsgId.EVT_MOTION),
             (build_evt_edge(22, 0x08), MsgId.EVT_EDGE),
             (build_evt_obstacle(23, 120), MsgId.EVT_OBSTACLE),
-            (build_light(24, 450), MsgId.LIGHT),
             (build_env_data(25), MsgId.ENV_DATA),
         ):
             decoded = Frame.decode(wire[:-1])

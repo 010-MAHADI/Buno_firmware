@@ -9,6 +9,9 @@ extern "C" {
 
 void buno_display_init(void);
 void buno_display_set_brightness(uint8_t pct);
+/* Soft sleep display off/on; remembers the last explicit brightness. */
+void buno_display_set_power(bool on);
+bool buno_display_is_powered(void);
 void buno_display_show_color_bars(void);
 
 /* EMO-style procedural face renderer (pure black background, two glowing

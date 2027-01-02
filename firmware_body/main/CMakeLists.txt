@@ -13,6 +13,7 @@ idf_component_register(
         "reflex_logic.c"
         "sensor_math.c"
         "sensors.c"
+        "servo.c"
     INCLUDE_DIRS
         "."
     REQUIRES

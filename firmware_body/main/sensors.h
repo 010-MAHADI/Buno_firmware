@@ -10,7 +10,6 @@ extern "C" {
 /* Presence bits reported by buno_sensors_get_snapshot().present_mask. */
 #define BUNO_SENSOR_PRESENT_IMU   0x01u
 #define BUNO_SENSOR_PRESENT_TOF   0x02u
-#define BUNO_SENSOR_PRESENT_LIGHT 0x04u
 #define BUNO_SENSOR_PRESENT_ENV   0x08u
 
 /* Drop sensor reflection bits: 1 = surface reflected (bare TCRT5000L LOW). */
@@ -44,22 +43,19 @@ typedef struct {
 } buno_tof_sample_t;
 
 typedef struct {
-    bool valid;
-    uint32_t lux;
-    uint32_t updated_ms;
-} buno_light_sample_t;
-
-typedef struct {
     buno_imu_sample_t imu;
     buno_env_sample_t env;
     buno_tof_sample_t tof;
-    buno_light_sample_t light;
     uint32_t present_mask;
     uint32_t updated_ms;
 } buno_sensors_snapshot_t;
 
 /* Initialize shared I2C bus, probes, GPIO inputs, and sensor tasks. */
 void buno_sensors_init(void);
+
+/* Soft sleep: pause IMU/ToF/BMP280 polling. Direct touch/drop GPIO reads stay live. */
+void buno_sensors_set_quiet(bool quiet);
+bool buno_sensors_is_quiet(void);
 
 /* Thread-safe cached snapshot of the latest sensor readings. */
 void buno_sensors_get_snapshot(buno_sensors_snapshot_t *out);

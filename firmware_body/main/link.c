@@ -15,6 +15,7 @@
 #include "link_outbox.h"
 #include "protocol_gen.h"
 #include "sensors.h"
+#include "servo.h"
 #include "tick_utils.h"
 
 static const char *TAG = "buno_link_body";
@@ -29,10 +30,10 @@ static buno_body_state_t s_state = {
     .expr_modifier = 0,
     .gaze_x = 0,
     .gaze_y = 0,
-    .brightness_mode = 0,
     .brightness_val = 80,
     .speaking = 0,
     .servo_power = BUNO_SERVO_POWER_MODE_OFF,
+    .sleep_mode = BUNO_SLEEP_MODE_AWAKE,
 };
 
 static buno_lipsync_t s_lipsync;
@@ -206,9 +207,11 @@ static void enter_safe_state(void) {
     portENTER_CRITICAL(&s_state_mux);
     s_state.servo_power = BUNO_SERVO_POWER_MODE_OFF;
     s_state.speaking = 0;
+    s_state.sleep_mode = BUNO_SLEEP_MODE_AWAKE;
     buno_lipsync_reset(&s_lipsync);
     s_clip.active = false;
     portEXIT_CRITICAL(&s_state_mux);
+    buno_servo_stop();
 }
 
 static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
@@ -328,13 +331,23 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
             if (hdr->len == sizeof(buno_msg_brightness_t)) {
                 buno_msg_brightness_t m;
                 memcpy(&m, payload, sizeof(m));
-                uint8_t mode = m.auto_mode ? 1u : 0u;
                 uint8_t val = clamp_brightness((int)m.value);
                 portENTER_CRITICAL(&s_state_mux);
-                s_state.brightness_mode = mode;
                 s_state.brightness_val = val;
                 portEXIT_CRITICAL(&s_state_mux);
-                buno_display_set_brightness(val);
+            }
+            break;
+
+        case BUNO_MSG_MOVE:
+            if (hdr->len == sizeof(buno_msg_move_t)) {
+                buno_msg_move_t m;
+                memcpy(&m, payload, sizeof(m));
+                if (m.cmd == BUNO_MOVE_CMD_TWITCH) {
+                    buno_servo_startle_twitch();
+                } else if (m.cmd == BUNO_MOVE_CMD_STOP) {
+                    buno_servo_stop();
+                }
+                /* FORWARD/BACKWARD/LEFT/RIGHT walking gaits are deferred to M9. */
             }
             break;
 
@@ -373,7 +386,6 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
                                buno_expr_valid_intensity(m.expr_intensity) &&
                                buno_expr_valid_modifier(m.expr_modifier);
                 uint8_t speaking = m.speaking ? 1u : 0u;
-                uint8_t brightness_mode = m.brightness_mode ? 1u : 0u;
                 uint8_t brightness_val = clamp_brightness((int)m.brightness_val);
                 portENTER_CRITICAL(&s_state_mux);
                 if (expr_ok) {
@@ -383,7 +395,6 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
                 }
                 s_state.gaze_x = clamp_gaze(m.gaze_x);
                 s_state.gaze_y = clamp_gaze(m.gaze_y);
-                s_state.brightness_mode = brightness_mode;
                 s_state.brightness_val = brightness_val;
                 if (s_state.speaking != speaking) {
                     buno_lipsync_reset(&s_lipsync);
@@ -392,8 +403,23 @@ static void handle_frame(const buno_frame_hdr_t *hdr, const uint8_t *payload) {
                 if (m.servo_power < BUNO_SERVO_POWER_MODE_COUNT) {
                     s_state.servo_power = m.servo_power;
                 }
+                if (m.sleep_mode < BUNO_SLEEP_MODE_COUNT) {
+                    s_state.sleep_mode = m.sleep_mode;
+                }
                 portEXIT_CRITICAL(&s_state_mux);
-                buno_display_set_brightness(brightness_val);
+            }
+            break;
+
+        case BUNO_MSG_SLEEP_CMD:
+            if (hdr->len == sizeof(buno_msg_sleep_cmd_t)) {
+                buno_msg_sleep_cmd_t m;
+                memcpy(&m, payload, sizeof(m));
+                if (m.mode < BUNO_SLEEP_MODE_COUNT) {
+                    portENTER_CRITICAL(&s_state_mux);
+                    s_state.sleep_mode = m.mode;
+                    portEXIT_CRITICAL(&s_state_mux);
+                    ESP_LOGI(TAG, "SLEEP_CMD mode=%u", (unsigned)m.mode);
+                }
             }
             break;
 
@@ -487,7 +513,6 @@ static void link_tx_task(void *arg) {
     uint32_t now0 = uptime_ms();
     uint32_t last_heartbeat_ms = now0;
     uint32_t last_hello_ms = now0;
-    uint32_t last_light_ms = now0;
     uint32_t last_env_ms = now0;
     TickType_t last_wake = xTaskGetTickCount();
 
@@ -527,15 +552,6 @@ static void link_tx_task(void *arg) {
 
         if (s_connected) {
             buno_sensors_snapshot_t snap;
-            if ((uint32_t)(now - last_light_ms) >= 1000u) {
-                last_light_ms = now;
-                buno_sensors_get_snapshot(&snap);
-                if (snap.light.valid) {
-                    uint32_t lux = snap.light.lux > 65535u ? 65535u : snap.light.lux;
-                    buno_msg_light_t msg = {.lux = (uint16_t)lux};
-                    send_frame(BUNO_MSG_LIGHT, 0, &msg, sizeof(msg));
-                }
-            }
             if ((uint32_t)(now - last_env_ms) >= 2000u) {
                 last_env_ms = now;
                 buno_sensors_get_snapshot(&snap);

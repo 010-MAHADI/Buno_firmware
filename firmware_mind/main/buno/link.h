@@ -14,10 +14,10 @@ struct DesiredBodyState {
     uint8_t expr_modifier = 0;
     int8_t gaze_x = 0;
     int8_t gaze_y = 0;
-    uint8_t brightness_mode = 0;
     uint8_t brightness_val = 80;
     uint8_t speaking = 0;
     uint8_t servo_power = BUNO_SERVO_POWER_MODE_OFF;
+    uint8_t sleep_mode = BUNO_SLEEP_MODE_AWAKE;
 };
 
 /* Cached ESP-B telemetry/events received over UART1 (read via MCP/status). */
@@ -28,10 +28,6 @@ struct SensorCache {
     uint16_t humidity_x100 = 0xFFFFu;
     uint32_t pressure_pa = 0;
     uint32_t env_seen_ms = 0;
-
-    bool light_seen = false;
-    uint16_t light_lux = 0;
-    uint32_t light_seen_ms = 0;
 
     bool touch_seen = false;
     uint8_t touch_kind = 0;
@@ -74,19 +70,26 @@ public:
     bool IsSpeaking() const;
 
     void SetExpression(uint8_t base, uint8_t intensity = 2, uint8_t modifier = 0, uint16_t hold_ms = 0);
+    /* Update display expression only (no mapped clip/sound); for quiet restore. */
+    void SetExpressionQuiet(uint8_t base, uint8_t intensity = 2, uint8_t modifier = 0);
     /* Map a XiaoZhi emotion name (for example "angry") and send it to ESP-B. */
     bool SetEmotion(const char* emotion);
     bool PlayClip(uint16_t clip_id, bool loop = false, uint8_t intensity = 2);
     void SetGaze(int8_t x, int8_t y, uint8_t speed = 50);
-    void SetBrightness(uint8_t auto_mode, uint8_t value);
+    void SetBrightness(uint8_t value);
     void SetSpeaking(bool speaking);
+    /* Soft sleep command owned by ESP-A light/idle logic (display/sensor sleep). */
+    void SetSleepMode(uint8_t mode);
+    /* Small safe limb startle twitch (MOVE cmd=TWITCH) on ESP-B. */
+    void StartleTwitch();
+    uint8_t GetExpressionBase() const;
     // Called from the audio output task with a 0..100 normalized PCM level.
     void OnAudioOutputLevel(uint8_t level);
     void PulseBodyReset();
     /* Send ENV_REQ (a_to_b); ESP-B replies asynchronously with ENV_DATA. */
     void RequestEnvironmentUpdate(uint8_t req_flags = 0);
     std::string GetStatusJson() const;
-    /* Cached BMP280/BH1750/event telemetry as a JSON object. */
+    /* Cached BMP280/event telemetry plus local LDR status as a JSON object. */
     std::string GetSensorsJson() const;
     std::string GetMoodJson();
 

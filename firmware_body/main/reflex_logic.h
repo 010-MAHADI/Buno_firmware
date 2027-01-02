@@ -137,9 +137,6 @@ void buno_reflex_logic_step(buno_reflex_fsm_t *fsm,
                             const buno_reflex_input_t *in,
                             buno_reflex_outputs_t *out);
 
-/* BH1750 lux -> panel brightness percentage when brightness_mode=auto. */
-uint8_t buno_reflex_auto_brightness(uint32_t lux);
-
 #ifdef __cplusplus
 }
 #endif

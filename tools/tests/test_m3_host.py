@@ -106,6 +106,12 @@ class M3HostTests(unittest.TestCase):
         self.assertEqual(proto.MsgId.EVT_TOUCH, 0x40)
         self.assertEqual(proto.MsgId.ENV_REQ, 0x49)
         self.assertEqual(proto.MsgId.ENV_DATA, 0x4A)
+        self.assertEqual(proto.MsgId.SLEEP_CMD, 0x4B)
+        self.assertFalse(hasattr(proto.MsgId, "LIGHT"))
+        self.assertEqual(proto.SleepMode.AWAKE, 0)
+        self.assertEqual(proto.SleepMode.SOFT_SLEEP, 1)
+        self.assertEqual(proto.SleepMode.COUNT, 2)
+        self.assertEqual(proto.MoveCmd.TWITCH, 5)
         self.assertEqual(proto.FLAG_ACK_REQ, 0x01)
 
     def test_a_to_b_builders_roundtrip(self) -> None:
@@ -149,11 +155,6 @@ class M3HostTests(unittest.TestCase):
         self.assertTrue(obstacle.flags & proto.FLAG_ACK_REQ)
         fields, tail = proto.unpack_payload(obstacle.msg_type, obstacle.payload)
         self.assertEqual((tail, fields["distance_mm"]), (b"", 120))
-
-        light = _decode(fake_body.build_light(24, 450))
-        self.assertEqual(light.flags, 0)
-        fields, tail = proto.unpack_payload(light.msg_type, light.payload)
-        self.assertEqual((tail, fields["lux"]), (b"", 450))
 
         env = _decode(fake_body.build_env_data(25, -550, 101325, 1, 0xFFFF))
         fields, tail = proto.unpack_payload(env.msg_type, env.payload)
@@ -212,7 +213,6 @@ class M3HostTests(unittest.TestCase):
             (fake_body.build_evt_motion(40, proto.MotionEvent.FREE_FALL, 0), 2000),
             (fake_body.build_evt_edge(41, 0xFF), 2100),
             (fake_body.build_evt_obstacle(42, 123), 2200),
-            (fake_body.build_light(43, 450), 2300),
             (fake_body.build_env_data(44, 2650, 101325, 1, 0xFFFF), 2400),
         ):
             frame = _decode(wire)
@@ -226,8 +226,6 @@ class M3HostTests(unittest.TestCase):
         self.assertEqual(sim.edge_mask, 0x0F)
         self.assertTrue(sim.obstacle_seen)
         self.assertEqual(sim.obstacle_mm, 123)
-        self.assertTrue(sim.light_seen)
-        self.assertEqual(sim.light_lux, 450)
         self.assertTrue(sim.env_seen and sim.env_ok)
         self.assertEqual(sim.temp_c_x100, 2650)
         self.assertEqual(sim.pressure_pa, 101325)
@@ -244,8 +242,9 @@ class M3HostTests(unittest.TestCase):
         self.assertFalse(view["env"]["humidity_available"])
         self.assertEqual(view["env"]["humidity_x100"], 0xFFFF)
         self.assertEqual(view["env"]["age_ms"], 1000)
-        self.assertEqual(view["light"]["lux"], 450)
-        self.assertEqual(view["light"]["age_ms"], 1100)
+        self.assertEqual(set(view["light"].keys()),
+                         {"valid", "raw", "filtered", "dark", "soft_sleep", "sleep_reason"})
+        self.assertFalse(view["light"]["valid"])
         self.assertEqual(view["stats"], {"ack_rx": 1, "nack_rx": 1, "events_rx": 9})
 
     def test_mind_sim_rejects_invalid_event_values(self) -> None:

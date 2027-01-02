@@ -1,8 +1,8 @@
 /* ===== buno-body (ESP-B) — Authoritative Pin Map =====
  * Must remain 100% identical to:
- *   - Plans/Buno_Pin_Diagram.md (v1.2)
- *   - Plans/Buno_Pin_Diagram_Visual.pdf (v1.2)
- *   - Plans/Buno_Coding_Plan.md (§6.1, v2.2)
+ *   - Plans/Buno_Pin_Diagram.md (v1.4)
+ *   - Plans/Buno_Pin_Diagram_Visual.pdf (v1.2, manual update pending)
+ *   - Plans/Buno_Coding_Plan.md (§6.1, v2.4)
  */
 #pragma once
 
@@ -10,7 +10,7 @@
 #include "driver/spi_master.h"
 #include "driver/uart.h"
 
-/* Display (1.54" ST7789 240x240, SPI2) */
+/* Display (bench 240x240 ST7789 prototype; final bare 2.01" 240x296 ST7789P3 landscape, FPC [VERIFY]) */
 #define DISP_SPI_HOST   SPI2_HOST
 #define DISP_CS         GPIO_NUM_10   /* leave unconnected if module lacks CS */
 #define DISP_MOSI       GPIO_NUM_11
@@ -19,7 +19,7 @@
 #define DISP_RES        GPIO_NUM_14
 #define DISP_BL         GPIO_NUM_21   /* PWM via NPN transistor (BC547) */
 
-/* Shared I2C bus (400 kHz): IMU 0x68, ToF 0x29, BH1750 0x23, BMP280 0x76, INA226 0x40 */
+/* Shared I2C bus (400 kHz): IMU 0x68, ToF 0x29, BMP280 0x76, INA226 0x40 (BH1750 dropped) */
 #define I2C_SDA         GPIO_NUM_8
 #define I2C_SCL         GPIO_NUM_9
 
@@ -44,7 +44,8 @@
 #define LINK_BAUD       921600
 #define A_RESET         GPIO_NUM_4    /* open-drain -> ESP-A RST */
 
-/* Spare GPIOs on ESP-B: 1, 38, 47
+/* ESP-B GPIO1 is reserved for headset sense (design unconfirmed; never LDR).
+ * Spare GPIOs on ESP-B: 38, 47
  * Forbidden GPIOs: 0 (BOOT), 3/45/46 (strapping), 35-37 (PSRAM), 43/44 (UART0 COM), 48 (RGB LED)
- * Buzzer & MQ-2 removed (no pins).
+ * Buzzer & MQ-2 removed (no pins); bare LDR lives on ESP-A GPIO10 (ADC1_CH9).
  */

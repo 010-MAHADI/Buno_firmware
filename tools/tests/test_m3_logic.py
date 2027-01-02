@@ -74,12 +74,6 @@ int main(void) {
     CHECK(buno_mpu6050_raw_to_mg(16383) == 999);
     CHECK(buno_mpu6050_raw_to_mg(-16383) == -999);
 
-    /* BH1750 H-resolution raw count / 1.2. */
-    CHECK(buno_bh1750_raw_to_lux(0) == 0);
-    CHECK(buno_bh1750_raw_to_lux(120) == 100);
-    CHECK(buno_bh1750_raw_to_lux(1000) == 833);
-    CHECK(buno_bh1750_raw_to_lux(65535) == 54612);
-
     /* BMP280 calibration block parse (registers 0x88..0x9F, little-endian). */
     uint8_t calib_raw[24];
     put_le16(calib_raw + 0, 27504u);

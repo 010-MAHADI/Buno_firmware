@@ -61,12 +61,12 @@ typedef enum {
     BUNO_MSG_EVT_MOTION         = 0x41,
     BUNO_MSG_EVT_EDGE           = 0x42,
     BUNO_MSG_EVT_OBSTACLE       = 0x43,
-    BUNO_MSG_LIGHT              = 0x45,
     BUNO_MSG_POWER              = 0x46,
     BUNO_MSG_POWER_WARN         = 0x47,
     BUNO_MSG_STATE_SYNC         = 0x48,
     BUNO_MSG_ENV_REQ            = 0x49,
     BUNO_MSG_ENV_DATA           = 0x4A,
+    BUNO_MSG_SLEEP_CMD          = 0x4B,
     BUNO_MSG_FW_BEGIN           = 0x50,
     BUNO_MSG_FW_CHUNK           = 0x51,
     BUNO_MSG_FW_END             = 0x52,
@@ -87,6 +87,12 @@ typedef enum {
     BUNO_SERVO_POWER_MODE_ON = 2,
     BUNO_SERVO_POWER_MODE_COUNT = 3,
 } buno_servo_power_mode_t;
+
+typedef enum {
+    BUNO_SLEEP_MODE_AWAKE = 0,
+    BUNO_SLEEP_MODE_SOFT_SLEEP = 1,
+    BUNO_SLEEP_MODE_COUNT = 2,
+} buno_sleep_mode_t;
 
 typedef enum {
     BUNO_MOTION_STATE_IDLE = 0,
@@ -165,7 +171,8 @@ typedef enum {
     BUNO_MOVE_CMD_BACKWARD = 2,
     BUNO_MOVE_CMD_LEFT = 3,
     BUNO_MOVE_CMD_RIGHT = 4,
-    BUNO_MOVE_CMD_COUNT = 5,
+    BUNO_MOVE_CMD_TWITCH = 5,
+    BUNO_MOVE_CMD_COUNT = 6,
 } buno_move_cmd_t;
 
 typedef enum {
@@ -312,7 +319,6 @@ typedef struct __attribute__((packed)) {
 } buno_msg_overlay_t;
 
 typedef struct __attribute__((packed)) {
-    uint8_t auto_mode;
     uint8_t value;
 } buno_msg_brightness_t;
 
@@ -358,10 +364,6 @@ typedef struct __attribute__((packed)) {
 } buno_msg_evt_obstacle_t;
 
 typedef struct __attribute__((packed)) {
-    uint16_t lux;
-} buno_msg_light_t;
-
-typedef struct __attribute__((packed)) {
     uint16_t vbat_mv;
     int16_t current_ma;
     uint8_t soc_pct;
@@ -380,10 +382,10 @@ typedef struct __attribute__((packed)) {
     uint8_t expr_modifier;
     int8_t gaze_x;
     int8_t gaze_y;
-    uint8_t brightness_mode;
     uint8_t brightness_val;
     uint8_t speaking;
     uint8_t servo_power;
+    uint8_t sleep_mode;
 } buno_msg_state_sync_t;
 
 typedef struct __attribute__((packed)) {
@@ -396,6 +398,10 @@ typedef struct __attribute__((packed)) {
     uint32_t pressure_pa;
     uint8_t ok;
 } buno_msg_env_data_t;
+
+typedef struct __attribute__((packed)) {
+    uint8_t mode;
+} buno_msg_sleep_cmd_t;
 
 typedef struct __attribute__((packed)) {
     uint32_t image_size;

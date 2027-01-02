@@ -7,6 +7,7 @@
 
 #include "assets/lang_config.h"
 #include "emotion_map.h"
+#include "light_monitor.h"
 #include "link.h"
 #include "mood.h"
 #include "protocol_gen.h"
@@ -38,6 +39,7 @@ void LinkDisplay::SetStatus(const char* status) {
     if (status == nullptr) {
         return;
     }
+    LightMonitor::GetInstance().NotifyActivity();
 
     if (std::strcmp(status, Lang::Strings::SPEAKING) == 0) {
         bool was_speaking = (mode_ == UiMode::kSpeaking);
@@ -108,6 +110,7 @@ bool LinkDisplay::SetEmotion(const char* emotion) {
         return true;
     }
 
+    LightMonitor::GetInstance().NotifyActivity();
     has_emotion_ = true;
     base_ = mapped.base;
     intensity_ = mapped.intensity;
@@ -124,7 +127,7 @@ void LinkDisplay::SetChatMessage(const char* role, const char* content) {
 void LinkDisplay::ClearChatMessages() {}
 
 void LinkDisplay::SetPowerSaveMode(bool on) {
-    Link::GetInstance().SetBrightness(0, on ? 10 : 80);
+    Link::GetInstance().SetBrightness(on ? 10 : 80);
 }
 
 }  // namespace buno

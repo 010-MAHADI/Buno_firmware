@@ -11,6 +11,7 @@
 
 #include "boards/buno-mind/config.h"
 #include "emotion_map.h"
+#include "light_monitor.h"
 #include "mcp_server.h"
 #include "mood.h"
 #include "sound_player.h"
@@ -154,15 +155,13 @@ void Link::RegisterMcpTools() {
 
     mcp.AddTool(
         "self.buno.set_brightness",
-        "Set ESP-B display brightness (value 0-100). auto_mode=0 manual, 1 automatic if supported.",
+        "Set ESP-B display brightness (value 0-100). Brightness is fixed until explicitly changed.",
         PropertyList({
             Property("value", kPropertyTypeInteger, 0, 100),
-            Property("auto_mode", kPropertyTypeInteger, 0, 0, 1),
         }),
         [this](const PropertyList& props) -> ToolResult {
             int value = props["value"].value<int>();
-            int auto_mode = props["auto_mode"].value<int>();
-            SetBrightness(static_cast<uint8_t>(auto_mode), static_cast<uint8_t>(value));
+            SetBrightness(static_cast<uint8_t>(value));
             return true;
         });
 
@@ -183,9 +182,10 @@ void Link::RegisterMcpTools() {
     mcp.AddTool(
         "self.buno.get_sensors",
         "Read cached ESP-B sensor telemetry: BMP280 temperature (temp_c) and pressure (pressure_pa),"
-        " BH1750 ambient light (lux), and the latest touch/motion/edge/obstacle events. ESP-B's BMP280"
-        " has no humidity sensor (humidity_x100=65535 unavailable). Also asks ESP-B for a fresh"
-        " environment reading; the reply is cached asynchronously for the next call.",
+        " local ESP-A LDR raw/filtered values and dark/soft-sleep state, and the latest"
+        " touch/motion/edge/obstacle events. ESP-B's BMP280 has no humidity sensor"
+        " (humidity_x100=65535 unavailable). Also asks ESP-B for a fresh environment reading;"
+        " the reply is cached asynchronously for the next call.",
         PropertyList(),
         [this](const PropertyList&) -> ToolResult {
             if (IsConnected()) {
@@ -229,10 +229,10 @@ uint16_t Link::ComputeDesiredStateHash() const {
         desired_.expr_modifier,
         static_cast<uint8_t>(desired_.gaze_x),
         static_cast<uint8_t>(desired_.gaze_y),
-        desired_.brightness_mode,
         desired_.brightness_val,
         desired_.speaking,
         desired_.servo_power,
+        desired_.sleep_mode,
     };
     return buno_crc16_ccitt(buf, sizeof(buf));
 }
@@ -272,10 +272,10 @@ void Link::SendStateSync() {
         msg.expr_modifier = desired_.expr_modifier;
         msg.gaze_x = desired_.gaze_x;
         msg.gaze_y = desired_.gaze_y;
-        msg.brightness_mode = desired_.brightness_mode;
         msg.brightness_val = desired_.brightness_val;
         msg.speaking = desired_.speaking;
         msg.servo_power = desired_.servo_power;
+        msg.sleep_mode = desired_.sleep_mode;
     }
     SendFrame(BUNO_MSG_STATE_SYNC, 0, &msg, sizeof(msg));
 }
@@ -307,6 +307,26 @@ void Link::SetExpression(uint8_t base, uint8_t intensity, uint8_t modifier, uint
     if (clip_id != 0u) {
         PlayClip(clip_id, false, intensity);
     }
+}
+
+void Link::SetExpressionQuiet(uint8_t base, uint8_t intensity, uint8_t modifier) {
+    if (base >= BUNO_EXPR_BASE_COUNT || intensity < 1u || intensity > 3u ||
+        modifier >= BUNO_EXPR_MODIFIER_COUNT) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        desired_.expr_base = base;
+        desired_.expr_intensity = intensity;
+        desired_.expr_modifier = modifier;
+    }
+    buno_msg_expr_set_t msg = {
+        .base = base,
+        .intensity = intensity,
+        .modifier = modifier,
+        .hold_ms = 0,
+    };
+    SendFrame(BUNO_MSG_EXPR_SET, 0, &msg, sizeof(msg));
 }
 
 bool Link::SetEmotion(const char* emotion) {
@@ -344,18 +364,46 @@ void Link::SetGaze(int8_t x, int8_t y, uint8_t speed) {
     SendFrame(BUNO_MSG_GAZE_SET, 0, &msg, sizeof(msg));
 }
 
-void Link::SetBrightness(uint8_t auto_mode, uint8_t value) {
+void Link::SetBrightness(uint8_t value) {
     if (value > 100) {
         value = 100;
     }
-    auto_mode = auto_mode ? 1 : 0;
     {
         std::lock_guard<std::mutex> lock(state_mutex_);
-        desired_.brightness_mode = auto_mode;
         desired_.brightness_val = value;
     }
-    buno_msg_brightness_t msg = {.auto_mode = auto_mode, .value = value};
+    buno_msg_brightness_t msg = {.value = value};
     SendFrame(BUNO_MSG_BRIGHTNESS, 0, &msg, sizeof(msg));
+}
+
+void Link::SetSleepMode(uint8_t mode) {
+    if (mode >= BUNO_SLEEP_MODE_COUNT) {
+        return;
+    }
+    {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        if (desired_.sleep_mode == mode) {
+            return;
+        }
+        desired_.sleep_mode = mode;
+    }
+    buno_msg_sleep_cmd_t msg = {.mode = mode};
+    SendFrame(BUNO_MSG_SLEEP_CMD, 0, &msg, sizeof(msg));
+    ESP_LOGI(kTag, "SLEEP_CMD mode=%u", static_cast<unsigned>(mode));
+}
+
+void Link::StartleTwitch() {
+    buno_msg_move_t msg = {
+        .cmd = BUNO_MOVE_CMD_TWITCH,
+        .speed = 2,
+        .steps = 1,
+    };
+    SendFrame(BUNO_MSG_MOVE, 0, &msg, sizeof(msg));
+}
+
+uint8_t Link::GetExpressionBase() const {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    return desired_.expr_base;
 }
 
 bool Link::IsSpeaking() const {
@@ -450,6 +498,7 @@ std::string Link::GetSensorsJson() const {
     const bool humidity_available =
         s.env_seen && s.env_ok && s.humidity_x100 != 0xFFFFu;
 
+    const LightMonitor::Status light = LightMonitor::GetInstance().GetStatus();
     char buf[1024];
     std::snprintf(
         buf, sizeof(buf),
@@ -457,7 +506,8 @@ std::string Link::GetSensorsJson() const {
         "\"env\":{\"seen\":%s,\"ok\":%s,\"temp_c\":%s,\"temp_c_x100\":%d,"
         "\"humidity_available\":%s,\"humidity_x100\":%u,\"pressure_pa\":%lu,"
         "\"age_ms\":%lu},"
-        "\"light\":{\"seen\":%s,\"lux\":%u,\"age_ms\":%lu},"
+        "\"light\":{\"valid\":%s,\"raw\":%u,\"filtered\":%u,\"dark\":%s,"
+        "\"soft_sleep\":%s,\"sleep_reason\":%u},"
         "\"last_touch\":{\"seen\":%s,\"kind\":%u,\"age_ms\":%lu},"
         "\"last_motion\":{\"seen\":%s,\"kind\":%u,\"param\":%u,\"age_ms\":%lu},"
         "\"last_edge\":{\"seen\":%s,\"mask\":%u,\"age_ms\":%lu},"
@@ -472,9 +522,12 @@ std::string Link::GetSensorsJson() const {
         static_cast<unsigned>(s.humidity_x100),
         static_cast<unsigned long>(s.pressure_pa),
         static_cast<unsigned long>(age_ms(s.env_seen, s.env_seen_ms)),
-        s.light_seen ? "true" : "false",
-        static_cast<unsigned>(s.light_lux),
-        static_cast<unsigned long>(age_ms(s.light_seen, s.light_seen_ms)),
+        light.valid ? "true" : "false",
+        static_cast<unsigned>(light.raw),
+        static_cast<unsigned>(light.filtered),
+        light.dark ? "true" : "false",
+        light.soft_sleep ? "true" : "false",
+        static_cast<unsigned>(light.sleep_reason),
         s.touch_seen ? "true" : "false",
         static_cast<unsigned>(s.touch_kind),
         static_cast<unsigned long>(age_ms(s.touch_seen, s.touch_seen_ms)),
@@ -594,6 +647,7 @@ void Link::HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload) {
                     ESP_LOGI(kTag, "EVT_TOUCH kind=%u", static_cast<unsigned>(evt.kind));
                     MoodEngine::GetInstance().ObserveTouch(evt.kind, now);
                     TouchTalk::GetInstance().OnTouchEvent(evt.kind);
+                    LightMonitor::GetInstance().NotifyActivity();
                 } else {
                     ESP_LOGW(kTag, "EVT_TOUCH invalid kind=%u", static_cast<unsigned>(evt.kind));
                 }
@@ -618,6 +672,7 @@ void Link::HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload) {
                     ESP_LOGI(kTag, "EVT_MOTION kind=%u param=%u",
                              static_cast<unsigned>(evt.kind), static_cast<unsigned>(evt.param));
                     MoodEngine::GetInstance().ObserveMotion(evt.kind, now);
+                    LightMonitor::GetInstance().NotifyActivity();
                 } else {
                     ESP_LOGW(kTag, "EVT_MOTION invalid kind=%u", static_cast<unsigned>(evt.kind));
                 }
@@ -638,6 +693,7 @@ void Link::HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload) {
                 }
                 ESP_LOGI(kTag, "EVT_EDGE lost_mask=0x%02X",
                          static_cast<unsigned>(evt.sensor_mask & 0x0Fu));
+                LightMonitor::GetInstance().NotifyActivity();
             }
             break;
 
@@ -655,19 +711,7 @@ void Link::HandleFrame(const buno_frame_hdr_t& hdr, const uint8_t* payload) {
                 }
                 ESP_LOGI(kTag, "EVT_OBSTACLE distance_mm=%u",
                          static_cast<unsigned>(evt.distance_mm));
-            }
-            break;
-
-        case BUNO_MSG_LIGHT:
-            if (hdr.len == sizeof(buno_msg_light_t)) {
-                buno_msg_light_t light{};
-                std::memcpy(&light, payload, sizeof(light));
-                uint32_t now = UptimeMs();
-                std::lock_guard<std::mutex> lock(sensor_mutex_);
-                sensors_.light_seen = true;
-                sensors_.light_lux = light.lux;
-                sensors_.light_seen_ms = now;
-                ESP_LOGD(kTag, "LIGHT lux=%u", static_cast<unsigned>(light.lux));
+                LightMonitor::GetInstance().NotifyActivity();
             }
             break;
 

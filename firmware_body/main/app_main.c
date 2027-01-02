@@ -17,6 +17,7 @@
 #include "reflex.h"
 #include "reflex_logic.h"
 #include "sensors.h"
+#include "servo.h"
 #include "tick_utils.h"
 
 static const char *TAG = "buno_body";
@@ -49,11 +50,21 @@ static void display_task(void *arg) {
 
     TickType_t last_wake = xTaskGetTickCount();
     uint8_t last_brightness = 255u;
+    bool last_sleep = false;
+    bool sleep_applied = false;
 
     while (true) {
         buno_body_state_t st;
         buno_link_get_state(&st);
         uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000LL);
+        bool soft_sleep = (st.sleep_mode != BUNO_SLEEP_MODE_AWAKE);
+        if (!sleep_applied || soft_sleep != last_sleep) {
+            buno_display_set_power(!soft_sleep);
+            buno_sensors_set_quiet(soft_sleep);
+            last_sleep = soft_sleep;
+            sleep_applied = true;
+            ESP_LOGI(TAG, "Soft sleep %s", soft_sleep ? "ENTER" : "EXIT");
+        }
 
         uint8_t expr_base = st.expr_base;
         uint8_t expr_intensity = st.expr_intensity;
@@ -83,32 +94,29 @@ static void display_task(void *arg) {
             }
         }
 
-        buno_sensors_snapshot_t snap;
-        buno_sensors_get_snapshot(&snap);
         uint8_t brightness = st.brightness_val;
-        if (st.brightness_mode && snap.light.valid) {
-            brightness = buno_reflex_auto_brightness(snap.light.lux);
-        }
         if (brightness != last_brightness) {
             buno_display_set_brightness(brightness);
             last_brightness = brightness;
         }
 
-        uint8_t mouth = buno_link_get_mouth_level(now_ms);
+        if (!soft_sleep) {
+            uint8_t mouth = buno_link_get_mouth_level(now_ms);
 
-        /* The face renderer owns idle blink/saccade/transition animation;
-         * blink_pulse is an explicit clip blink keyframe. No mouth is drawn:
-         * mouth_level only modulates a subtle eye-height speaking pulse. */
-        buno_display_render_expression(
-            expr_base,
-            expr_intensity,
-            expr_modifier,
-            expr_gaze_x,
-            expr_gaze_y,
-            clip_blink,
-            mouth,
-            now_ms
-        );
+            /* The face renderer owns idle blink/saccade/transition animation;
+             * blink_pulse is an explicit clip blink keyframe. No mouth is drawn:
+             * mouth_level only modulates a subtle eye-height speaking pulse. */
+            buno_display_render_expression(
+                expr_base,
+                expr_intensity,
+                expr_modifier,
+                expr_gaze_x,
+                expr_gaze_y,
+                clip_blink,
+                mouth,
+                now_ms
+            );
+        }
         vTaskDelayUntil(&last_wake, (TickType_t)buno_ms_to_ticks(30u, configTICK_RATE_HZ));
     }
 }
@@ -136,6 +144,7 @@ void app_main(void) {
 
     init_safe_boot_pins();
     buno_display_init();
+    buno_servo_init();
     buno_sensors_init();
     if (buno_clips_init(buno_clips_json, buno_clips_json_len)) {
         ESP_LOGI(TAG, "Clip catalog ready (%u clips)", (unsigned)buno_clips_count());
@@ -161,12 +170,14 @@ void app_main(void) {
                  (unsigned long)(tick * 5));
         buno_sensors_snapshot_t snap;
         buno_sensors_get_snapshot(&snap);
-        ESP_LOGI(TAG, "SENS present=0x%02lX env=%d temp_x100=%ld press_pa=%lu lux=%lu tof_mm=%u imu=%d accel_mg=(%ld,%ld,%ld) touch=%d drop=0x%X",
+        buno_body_state_t st;
+        buno_link_get_state(&st);
+        ESP_LOGI(TAG, "SENS present=0x%02lX env=%d temp_x100=%ld press_pa=%lu sleep=%u tof_mm=%u imu=%d accel_mg=(%ld,%ld,%ld) touch=%d drop=0x%X",
                  (unsigned long)snap.present_mask,
                  snap.env.valid ? 1 : 0,
                  (long)snap.env.temp_c_x100,
                  (unsigned long)snap.env.pressure_pa,
-                 (unsigned long)snap.light.lux,
+                 (unsigned)st.sleep_mode,
                  (unsigned)snap.tof.distance_mm,
                  snap.imu.valid ? 1 : 0,
                  (long)snap.imu.x_mg,

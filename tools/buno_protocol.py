@@ -36,6 +36,11 @@ class ServoPowerMode:
     ON = 2
     COUNT = 3
 
+class SleepMode:
+    AWAKE = 0
+    SOFT_SLEEP = 1
+    COUNT = 2
+
 class MotionState:
     IDLE = 0
     WALKING = 1
@@ -108,7 +113,8 @@ class MoveCmd:
     BACKWARD = 2
     LEFT = 3
     RIGHT = 4
-    COUNT = 5
+    TWITCH = 5
+    COUNT = 6
 
 class ExprBase:
     NEUTRAL = 0
@@ -184,12 +190,12 @@ class MsgId:
     EVT_MOTION = 0x41
     EVT_EDGE = 0x42
     EVT_OBSTACLE = 0x43
-    LIGHT = 0x45
     POWER = 0x46
     POWER_WARN = 0x47
     STATE_SYNC = 0x48
     ENV_REQ = 0x49
     ENV_DATA = 0x4A
+    SLEEP_CMD = 0x4B
     FW_BEGIN = 0x50
     FW_CHUNK = 0x51
     FW_END = 0x52
@@ -214,7 +220,7 @@ MSG_SPECS = {
     0x20: ('EXPR_SET', '<BBBH', ['base', 'intensity', 'modifier', 'hold_ms'], False),
     0x21: ('GAZE_SET', '<bbB', ['x', 'y', 'speed'], False),
     0x22: ('OVERLAY', '<Bi', ['overlay_type', 'value_i32'], True),
-    0x23: ('BRIGHTNESS', '<BB', ['auto_mode', 'value'], False),
+    0x23: ('BRIGHTNESS', '<B', ['value'], False),
     0x24: ('CLIP_PLAY', '<HBB', ['clip_id', 'loop', 'intensity'], False),
     0x30: ('MOVE', '<BBB', ['cmd', 'speed', 'steps'], False),
     0x31: ('POSE', '<B', ['pose_id'], False),
@@ -224,12 +230,12 @@ MSG_SPECS = {
     0x41: ('EVT_MOTION', '<BB', ['kind', 'param'], False),
     0x42: ('EVT_EDGE', '<B', ['sensor_mask'], False),
     0x43: ('EVT_OBSTACLE', '<H', ['distance_mm'], False),
-    0x45: ('LIGHT', '<H', ['lux'], False),
     0x46: ('POWER', '<HhBBh', ['vbat_mv', 'current_ma', 'soc_pct', 'flags', 'temp_c_x10'], False),
     0x47: ('POWER_WARN', '<BB', ['level', 'reason'], False),
-    0x48: ('STATE_SYNC', '<BBBbbBBBB', ['expr_base', 'expr_intensity', 'expr_modifier', 'gaze_x', 'gaze_y', 'brightness_mode', 'brightness_val', 'speaking', 'servo_power'], False),
+    0x48: ('STATE_SYNC', '<BBBbbBBBB', ['expr_base', 'expr_intensity', 'expr_modifier', 'gaze_x', 'gaze_y', 'brightness_val', 'speaking', 'servo_power', 'sleep_mode'], False),
     0x49: ('ENV_REQ', '<B', ['req_flags'], False),
     0x4A: ('ENV_DATA', '<hHIB', ['temp_c_x100', 'humidity_x100', 'pressure_pa', 'ok'], False),
+    0x4B: ('SLEEP_CMD', '<B', ['mode'], False),
     0x50: ('FW_BEGIN', '<IH', ['image_size', 'chunk_size'], False),
     0x51: ('FW_CHUNK', '<I', ['offset'], True),
     0x52: ('FW_END', '<I', ['total_crc32'], False),

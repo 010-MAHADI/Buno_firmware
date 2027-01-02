@@ -380,19 +380,3 @@ void buno_reflex_logic_step(buno_reflex_fsm_t *fsm,
     out->expr_modifier = fsm->override_modifier;
     out->override_until_ms = fsm->override_until_ms;
 }
-
-uint8_t buno_reflex_auto_brightness(uint32_t lux) {
-    if (lux < 20u) {
-        return 25u;
-    }
-    if (lux < 100u) {
-        return 40u;
-    }
-    if (lux < 300u) {
-        return 60u;
-    }
-    if (lux < 800u) {
-        return 80u;
-    }
-    return 100u;
-}

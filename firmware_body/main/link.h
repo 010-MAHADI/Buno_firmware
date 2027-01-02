@@ -15,10 +15,10 @@ typedef struct {
     uint8_t expr_modifier;
     int8_t gaze_x;
     int8_t gaze_y;
-    uint8_t brightness_mode;
     uint8_t brightness_val;
     uint8_t speaking;
     uint8_t servo_power;
+    uint8_t sleep_mode;
 } buno_body_state_t;
 
 void buno_link_init(uint8_t fw_major, uint8_t fw_minor, uint8_t fw_patch);

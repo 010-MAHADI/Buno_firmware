@@ -92,7 +92,3 @@ bool buno_bmp280_compensate(const buno_bmp280_calib_t *calib,
 int32_t buno_mpu6050_raw_to_mg(int16_t raw) {
     return (int32_t)(((int64_t)raw * 1000) / 16384);
 }
-
-uint32_t buno_bh1750_raw_to_lux(uint16_t raw) {
-    return ((uint32_t)raw * 5u) / 6u;
-}

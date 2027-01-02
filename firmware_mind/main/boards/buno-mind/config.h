@@ -1,8 +1,8 @@
 /* ===== buno-mind (ESP-A) — Authoritative Pin Map =====
  * Must remain 100% identical to:
- *   - Plans/Buno_Pin_Diagram.md (v1.3)
- *   - Plans/Buno_Pin_Diagram_Visual.pdf (manual update pending)
- *   - Plans/Buno_Coding_Plan.md (§5.1, v2.3)
+ *   - Plans/Buno_Pin_Diagram.md (v1.4)
+ *   - Plans/Buno_Pin_Diagram_Visual.pdf (v1.2, manual update pending)
+ *   - Plans/Buno_Coding_Plan.md (§5.1, v2.4)
  */
 #ifndef _BOARD_CONFIG_H_
 #define _BOARD_CONFIG_H_
@@ -27,16 +27,16 @@
 #define BUNO_LINK_BAUD            921600
 #define BUNO_B_RESET_GPIO         GPIO_NUM_2   /* open-drain -> ESP-B RST */
 
-/* Privacy & I2C */
+/* Privacy, LDR & I2C */
 #define BUNO_MIC_MUTE_SENSE       GPIO_NUM_1   /* DPDT hardware mic-mute sense (pull-up) */
-#define BUNO_I2C_SDA_GPIO         GPIO_NUM_8   /* optional DS3231 / DVP SCCB */
+#define BUNO_LDR_GPIO             GPIO_NUM_10  /* bare LDR ADC1_CH9: 3.3V->LDR->node->10k->GND */
+#define BUNO_I2C_SDA_GPIO         GPIO_NUM_8   /* optional DS3231 (I2C) */
 #define BUNO_I2C_SCL_GPIO         GPIO_NUM_9
 
 /* Camera: plugs directly into native 'USB' Type-C port (GPIO 19 D-, GPIO 20 D+).
  * USB-OTG pad CLOSED on ESP-A only; IN-OUT OPEN; powered via 'COM' port pigtail.
- * GPIO 14 remains spare (CAM_EN only if falling back to DVP/USB-A breakout).
+ * USB UVC only (DVP fallback dropped). GPIO 14 remains spare.
  */
-#define BUNO_CAM_EN_GPIO          GPIO_NUM_14
 
 /* Built-in BOOT button (DevKitC-1) for M0 Wi-Fi config / chat toggle */
 #define BOOT_BUTTON_GPIO          GPIO_NUM_0

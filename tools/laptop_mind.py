@@ -13,11 +13,13 @@ from buno_protocol import (
     LINK_BAUD_RATE,
     MOUTH_LEVEL_HZ,
     Frame,
+    MoveCmd,
     MsgId,
     MotionEvent,
     PROTO_VERSION_MAJOR,
     PROTO_VERSION_MINOR,
     Role,
+    SleepMode,
     SoundId,
     TouchKind,
     pack_payload,
@@ -71,9 +73,19 @@ def build_speaking_state(seq: int, speaking: bool) -> bytes:
     return Frame(MsgId.SPEAKING_STATE, 0, seq, payload).encode()
 
 
-def build_brightness(seq: int, value: int, auto_mode: int = 0) -> bytes:
-    payload = pack_payload(MsgId.BRIGHTNESS, 1 if auto_mode else 0, max(0, min(100, value)))
+def build_brightness(seq: int, value: int) -> bytes:
+    payload = pack_payload(MsgId.BRIGHTNESS, max(0, min(100, value)))
     return Frame(MsgId.BRIGHTNESS, 0, seq, payload).encode()
+
+
+def build_sleep_cmd(seq: int, mode: int) -> bytes:
+    payload = pack_payload(MsgId.SLEEP_CMD, mode)
+    return Frame(MsgId.SLEEP_CMD, 0, seq, payload).encode()
+
+
+def build_move(seq: int, cmd: int, speed: int = 2, steps: int = 1) -> bytes:
+    payload = pack_payload(MsgId.MOVE, cmd, speed, steps)
+    return Frame(MsgId.MOVE, 0, seq, payload).encode()
 
 
 def build_env_req(seq: int, req_flags: int = 0) -> bytes:
@@ -116,9 +128,13 @@ class MindSim:
         self.humidity_x100 = 0xFFFF
         self.pressure_pa = 0
         self.env_seen_ms = 0
-        self.light_seen = False
-        self.light_lux = 0
-        self.light_seen_ms = 0
+        # Local ESP-A LDR state (bare LDR on GPIO10; no lux from ESP-B).
+        self.light_valid = False
+        self.light_raw = 0
+        self.light_filtered = 0
+        self.light_dark = False
+        self.soft_sleep = False
+        self.sleep_reason = 0
         self.touch_seen = False
         self.touch_kind = 0
         self.motion_seen = False
@@ -196,10 +212,6 @@ class MindSim:
             self.obstacle_seen = True
             self.obstacle_mm = fields["distance_mm"]
             self.events_rx += 1
-        elif msg == MsgId.LIGHT:
-            self.light_seen = True
-            self.light_lux = fields["lux"]
-            self.light_seen_ms = now_ms & 0xFFFFFFFF
         elif msg == MsgId.ENV_DATA:
             self.env_seen = True
             self.env_ok = fields["ok"] != 0
@@ -238,9 +250,12 @@ class MindSim:
                 "age_ms": age(self.env_seen, self.env_seen_ms),
             },
             "light": {
-                "seen": self.light_seen,
-                "lux": self.light_lux,
-                "age_ms": age(self.light_seen, self.light_seen_ms),
+                "valid": self.light_valid,
+                "raw": self.light_raw,
+                "filtered": self.light_filtered,
+                "dark": self.light_dark,
+                "soft_sleep": self.soft_sleep,
+                "sleep_reason": self.sleep_reason,
             },
             "last_touch": {"seen": self.touch_seen, "kind": self.touch_kind},
             "last_motion": {
@@ -265,10 +280,10 @@ def build_state_sync(
     expr_modifier: int = 0,
     gaze_x: int = 0,
     gaze_y: int = 0,
-    brightness_mode: int = 0,
     brightness_val: int = 80,
     speaking: int = 0,
     servo_power: int = 0,
+    sleep_mode: int = SleepMode.AWAKE,
 ) -> bytes:
     payload = pack_payload(
         MsgId.STATE_SYNC,
@@ -277,10 +292,10 @@ def build_state_sync(
         expr_modifier,
         gaze_x,
         gaze_y,
-        brightness_mode,
         brightness_val,
         speaking,
         servo_power,
+        sleep_mode,
     )
     return Frame(MsgId.STATE_SYNC, 0, seq, payload).encode()
 
@@ -373,17 +388,20 @@ def main() -> int:
             + build_speaking_state(6, True)
             + build_brightness(7, 65)
             + build_state_sync(8, expr_base=2, expr_intensity=3, expr_modifier=1,
-                               gaze_x=3, gaze_y=-4, brightness_val=55, speaking=1)
+                               gaze_x=3, gaze_y=-4, brightness_val=55, speaking=1,
+                               sleep_mode=SleepMode.SOFT_SLEEP)
             + build_env_req(9, 1)
             + build_ack(10, 777, 0)
             + build_nack(11, 778, 2)
+            + build_sleep_cmd(12, SleepMode.SOFT_SLEEP)
+            + build_move(13, MoveCmd.TWITCH)
         )
         parts = [p for p in sample.split(bytes([FRAME_DELIMITER])) if p]
-        assert len(parts) == 11, f"expected 11 frames, got {len(parts)}"
+        assert len(parts) == 13, f"expected 13 frames, got {len(parts)}"
         expected_types = [
             MsgId.HELLO, MsgId.HEARTBEAT, MsgId.EXPR_SET, MsgId.GAZE_SET,
             MsgId.MOUTH_LEVEL, MsgId.SPEAKING_STATE, MsgId.BRIGHTNESS, MsgId.STATE_SYNC,
-            MsgId.ENV_REQ, MsgId.ACK, MsgId.NACK,
+            MsgId.ENV_REQ, MsgId.ACK, MsgId.NACK, MsgId.SLEEP_CMD, MsgId.MOVE,
         ]
         for i, (p, expected_type) in enumerate(zip(parts, expected_types)):
             frame = Frame.decode(p)
@@ -400,7 +418,11 @@ def main() -> int:
                 assert fields["ack_seq"] == 777
             if expected_type == MsgId.NACK:
                 assert fields["nack_seq"] == 778 and fields["code"] == 2
-        print("laptop_mind self-test OK (11 M2/M3 frames encoded and decoded).")
+            if expected_type == MsgId.SLEEP_CMD:
+                assert fields["mode"] == SleepMode.SOFT_SLEEP
+            if expected_type == MsgId.MOVE:
+                assert fields["cmd"] == MoveCmd.TWITCH
+        print("laptop_mind self-test OK (13 M2/M3/sleep frames encoded and decoded).")
         return 0
 
     return run_demo_serial(args.port, args.baud)

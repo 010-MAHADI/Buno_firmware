@@ -20,7 +20,6 @@ static const char *TAG = "buno_sensors";
 
 #define I2C_BUS_HZ 400000
 #define MPU6050_ADDR 0x68
-#define BH1750_ADDR 0x23
 #define BMP280_ADDR 0x76
 #define VL53L0X_ADDR 0x29
 
@@ -31,9 +30,6 @@ static const char *TAG = "buno_sensors";
 #define MPU6050_REG_PWR_MGMT_1 0x6B
 #define MPU6050_REG_PWR_MGMT_2 0x6C
 #define MPU6050_REG_WHO_AM_I 0x75
-
-#define BH1750_CMD_POWER_ON 0x01
-#define BH1750_CMD_CONT_H_RES 0x10
 
 #define BMP280_REG_CALIB 0x88
 #define BMP280_REG_CHIP_ID 0xD0
@@ -46,7 +42,6 @@ static const char *TAG = "buno_sensors";
 
 static i2c_master_bus_handle_t s_bus = NULL;
 static i2c_master_dev_handle_t s_mpu_dev = NULL;
-static i2c_master_dev_handle_t s_bh_dev = NULL;
 static i2c_master_dev_handle_t s_bmp_dev = NULL;
 static vl53l0x_handle_t s_tof = NULL;
 
@@ -57,6 +52,7 @@ static SemaphoreHandle_t s_bmp_mutex = NULL;
 static portMUX_TYPE s_snap_mux = portMUX_INITIALIZER_UNLOCKED;
 static buno_sensors_snapshot_t s_snap;
 static bool s_initialized = false;
+static volatile bool s_quiet = false;
 
 static uint32_t uptime_ms(void) {
     return (uint32_t)(esp_timer_get_time() / 1000LL);
@@ -69,10 +65,6 @@ static esp_err_t read_regs(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *bu
 static esp_err_t write_reg(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t val) {
     uint8_t payload[2] = {reg, val};
     return i2c_master_transmit(dev, payload, sizeof(payload), I2C_TIMEOUT_MS);
-}
-
-static esp_err_t write_cmd(i2c_master_dev_handle_t dev, uint8_t cmd) {
-    return i2c_master_transmit(dev, &cmd, 1, I2C_TIMEOUT_MS);
 }
 
 static bool add_i2c_device(uint8_t address, i2c_master_dev_handle_t *out) {
@@ -123,27 +115,6 @@ static bool mpu6050_init(void) {
         return false;
     }
     vTaskDelay((TickType_t)buno_ms_to_ticks(10u, configTICK_RATE_HZ));
-    return true;
-}
-
-static bool bh1750_init(void) {
-    if (!add_i2c_device(BH1750_ADDR, &s_bh_dev)) {
-        return false;
-    }
-    if (write_cmd(s_bh_dev, BH1750_CMD_POWER_ON) != ESP_OK) {
-        ESP_LOGW(TAG, "BH1750 power-on failed");
-        i2c_master_bus_rm_device(s_bh_dev);
-        s_bh_dev = NULL;
-        return false;
-    }
-    vTaskDelay((TickType_t)buno_ms_to_ticks(10u, configTICK_RATE_HZ));
-    if (write_cmd(s_bh_dev, BH1750_CMD_CONT_H_RES) != ESP_OK) {
-        ESP_LOGW(TAG, "BH1750 continuous mode failed");
-        i2c_master_bus_rm_device(s_bh_dev);
-        s_bh_dev = NULL;
-        return false;
-    }
-    vTaskDelay((TickType_t)buno_ms_to_ticks(180u, configTICK_RATE_HZ));
     return true;
 }
 
@@ -214,15 +185,6 @@ static void update_tof(bool valid, uint16_t distance_mm, uint32_t now) {
     portEXIT_CRITICAL(&s_snap_mux);
 }
 
-static void update_light(uint32_t lux, uint32_t now) {
-    portENTER_CRITICAL(&s_snap_mux);
-    s_snap.light.valid = true;
-    s_snap.light.lux = lux;
-    s_snap.light.updated_ms = now;
-    s_snap.updated_ms = now;
-    portEXIT_CRITICAL(&s_snap_mux);
-}
-
 static void update_env_cache(const buno_env_sample_t *sample) {
     portENTER_CRITICAL(&s_snap_mux);
     s_snap.env = *sample;
@@ -234,16 +196,18 @@ static void imu_task(void *arg) {
     (void)arg;
     TickType_t last_wake = xTaskGetTickCount();
     while (true) {
-        uint8_t raw[6] = {0};
-        if (s_mpu_dev != NULL && read_regs(s_mpu_dev, MPU6050_REG_ACCEL_XOUT_H, raw, sizeof(raw)) == ESP_OK) {
-            int16_t ax = (int16_t)(((uint16_t)raw[0] << 8) | raw[1]);
-            int16_t ay = (int16_t)(((uint16_t)raw[2] << 8) | raw[3]);
-            int16_t az = (int16_t)(((uint16_t)raw[4] << 8) | raw[5]);
-            update_imu(
-                buno_mpu6050_raw_to_mg(ax),
-                buno_mpu6050_raw_to_mg(ay),
-                buno_mpu6050_raw_to_mg(az),
-                uptime_ms());
+        if (!s_quiet) {
+            uint8_t raw[6] = {0};
+            if (s_mpu_dev != NULL && read_regs(s_mpu_dev, MPU6050_REG_ACCEL_XOUT_H, raw, sizeof(raw)) == ESP_OK) {
+                int16_t ax = (int16_t)(((uint16_t)raw[0] << 8) | raw[1]);
+                int16_t ay = (int16_t)(((uint16_t)raw[2] << 8) | raw[3]);
+                int16_t az = (int16_t)(((uint16_t)raw[4] << 8) | raw[5]);
+                update_imu(
+                    buno_mpu6050_raw_to_mg(ax),
+                    buno_mpu6050_raw_to_mg(ay),
+                    buno_mpu6050_raw_to_mg(az),
+                    uptime_ms());
+            }
         }
         vTaskDelayUntil(&last_wake, (TickType_t)buno_ms_to_ticks(10u, configTICK_RATE_HZ));
     }
@@ -252,6 +216,10 @@ static void imu_task(void *arg) {
 static void tof_task(void *arg) {
     (void)arg;
     while (true) {
+        if (s_quiet) {
+            vTaskDelay((TickType_t)buno_ms_to_ticks(100u, configTICK_RATE_HZ));
+            continue;
+        }
         vl53l0x_data_t data = {0};
         esp_err_t err = vl53l0x_single_measure(s_tof, &data);
         bool valid = (err == ESP_OK && data.valid && data.distance_mm > 0);
@@ -263,21 +231,15 @@ static void tof_task(void *arg) {
 
 static void aux_task(void *arg) {
     (void)arg;
-    uint32_t last_light_ms = 0;
     uint32_t last_env_ms = 0;
     bool first = true;
 
     while (true) {
-        uint32_t now = uptime_ms();
-
-        if (s_bh_dev != NULL && (first || (uint32_t)(now - last_light_ms) >= 1000u)) {
-            uint8_t raw[2] = {0};
-            if (i2c_master_receive(s_bh_dev, raw, sizeof(raw), I2C_TIMEOUT_MS) == ESP_OK) {
-                uint16_t count = (uint16_t)(((uint16_t)raw[0] << 8) | raw[1]);
-                update_light(buno_bh1750_raw_to_lux(count), uptime_ms());
-            }
-            last_light_ms = now;
+        if (s_quiet) {
+            vTaskDelay((TickType_t)buno_ms_to_ticks(100u, configTICK_RATE_HZ));
+            continue;
         }
+        uint32_t now = uptime_ms();
 
         if (s_bmp_dev != NULL && (first || (uint32_t)(now - last_env_ms) >= 2000u)) {
             buno_env_sample_t env;
@@ -347,7 +309,6 @@ void buno_sensors_init(void) {
     }
 
     bool imu_ok = mpu6050_init();
-    bool bh_ok = bh1750_init();
     bool bmp_ok = bmp280_init();
     bool tof_ok = vl53l0x_init_driver();
 
@@ -358,9 +319,6 @@ void buno_sensors_init(void) {
     if (tof_ok) {
         present |= BUNO_SENSOR_PRESENT_TOF;
     }
-    if (bh_ok) {
-        present |= BUNO_SENSOR_PRESENT_LIGHT;
-    }
     if (bmp_ok) {
         present |= BUNO_SENSOR_PRESENT_ENV;
     }
@@ -369,8 +327,8 @@ void buno_sensors_init(void) {
     s_snap.present_mask = present;
     portEXIT_CRITICAL(&s_snap_mux);
 
-    ESP_LOGI(TAG, "Sensors present: IMU=%d ToF=%d BH1750=%d BMP280=%d (mask=0x%02lX)",
-             imu_ok ? 1 : 0, tof_ok ? 1 : 0, bh_ok ? 1 : 0, bmp_ok ? 1 : 0,
+    ESP_LOGI(TAG, "Sensors present: IMU=%d ToF=%d BMP280=%d (mask=0x%02lX)",
+             imu_ok ? 1 : 0, tof_ok ? 1 : 0, bmp_ok ? 1 : 0,
              (unsigned long)present);
 
     if (imu_ok) {
@@ -379,9 +337,17 @@ void buno_sensors_init(void) {
     if (tof_ok) {
         xTaskCreate(tof_task, "buno_tof", 6144, NULL, 5, NULL);
     }
-    if (bh_ok || bmp_ok) {
+    if (bmp_ok) {
         xTaskCreate(aux_task, "buno_aux", 4096, NULL, 4, NULL);
     }
+}
+
+void buno_sensors_set_quiet(bool quiet) {
+    s_quiet = quiet;
+}
+
+bool buno_sensors_is_quiet(void) {
+    return s_quiet;
 }
 
 void buno_sensors_get_snapshot(buno_sensors_snapshot_t *out) {
